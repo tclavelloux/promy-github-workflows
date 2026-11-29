@@ -6,7 +6,9 @@ name: Python Docker
 # check. One job id (`docker`) keeps the caller's check names fixed:
 # `docker / docker (src/store)`.
 #
-# The build context is the project directory (what its docker-compose.yml uses).
+# The build context is the project directory (what its docker-compose.yml uses)
+# unless the `context` input is set, for Dockerfiles that COPY a directory shared
+# by several projects. The Dockerfile path stays `<project>/<dockerfile>`.
 # Layers are cached in the GitHub Actions cache; COPY of uv.lock invalidates the
 # dependency layer exactly when the lock changes, so no explicit lock key is needed.
 # `.python-version` vs `FROM python:` and the uv tag are checked statically by
@@ -24,6 +26,11 @@ on:
         required: false
         type: string
         default: Dockerfile
+      context:
+        description: Build context for every project, relative to the repo root. Empty means each project directory. Set it when Dockerfiles `COPY` a directory shared by several projects (e.g. `src`). The Dockerfile path stays `<project>/<dockerfile>`.
+        required: false
+        type: string
+        default: ""
       smoke-command:
         description: Command run in the built image (`docker run --rm <image> <command>`). Must exit 0. Word-split without globbing.
         required: false
@@ -121,7 +128,7 @@ jobs:
         if: steps.scope.outputs.skip != 'true'
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
-          context: ${{ matrix.project }}
+          context: ${{ inputs.context || matrix.project }}
           file: ${{ matrix.project }}/${{ inputs.dockerfile }}
           platforms: linux/amd64
           push: false

@@ -263,6 +263,8 @@ Shared contract:
 
 Builds each project's Dockerfile (`linux/amd64`, no push), then `docker run --rm <image> <smoke-command>`, which must exit 0. Timeout 45 minutes.
 
+- Build context: each project directory unless the optional `context` input is set (see the `on.workflow_call` block in [`python-docker.yml`](.github/workflows/python-docker.yml)).
+
 ### `docs-lint.yml`
 
 Runs `workflow-sync` (docs profile) in a repo with no `go.mod` or `uv.lock`. Single job, check name `lint / lint`. Inputs `zizmor`, `zizmor-version`, `zizmor-sha256` (as in `go-lint.yml`); no secrets.
