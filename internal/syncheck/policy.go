@@ -180,6 +180,17 @@ const (
 	// The env prefix keeps a worktree push from reporting SDK 0.0.0-unknown.
 	FlutterTestEntry = "env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE flutter test"
 
+	// Local Go lint hooks the Go profile requires (precommit-go-hooks).
+	HookGolangciLint              = "golangci-lint"
+	HookGolangciLintFmt           = "golangci-lint-fmt"
+	HookGolangciLintConfigVerify  = "golangci-lint-config-verify"
+	HookGoModTidy                 = "go-mod-tidy"
+	GolangciLintEntry             = "scripts/golangci-lint.sh run --timeout=5m"
+	GolangciLintFmtEntry          = "scripts/golangci-lint.sh fmt --diff"
+	GolangciLintConfigVerifyEntry = "scripts/golangci-lint.sh config verify"
+	GoModTidyEntry                = "scripts/go-mod-tidy.sh"
+	GoPreCommitReference          = "promy-template-go/.pre-commit-config.yaml"
+
 	RuffHookRepo = "https://github.com/astral-sh/ruff-pre-commit"
 
 	PreCommitConfig = ".pre-commit-config.yaml"
