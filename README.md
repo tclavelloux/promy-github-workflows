@@ -86,6 +86,8 @@ Fails on:
 
 A `.golangci-version` that differs from the `golangci-lint-version` default emits a `::warning`, never a failure.
 
+Local twin: the `repo: local` hooks that rule `precommit-go-hooks` requires, as in `promy-template-go/.pre-commit-config.yaml`.
+
 ### `go-test.yml`
 
 ```yaml
