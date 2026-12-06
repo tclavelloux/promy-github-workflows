@@ -1,8 +1,10 @@
 # Governance-internal, not reusable: no tag, no WorkflowMajors entry.
 # Dependabot bumps only the go-test-coverage action SHA in go-coverage.yml; policy.go
-# GoTestCoverageVersion must equal it (TestPolicyGoTestCoverageVersion). This workflow has
-# promy-fleet-bot commit that one-line sync onto the Dependabot branch, so workflow-sync
-# goes green. A human still merges: the bump forces a fleet Makefile rollout.
+# GoTestCoverageVersion and the install line of each internal/syncheck/testdata/*/Makefile
+# (the sync step's glob; TestCoverageSyncCoversManifest keeps pin-manifest.json equal to
+# it) must equal it. This workflow has promy-fleet-bot commit that
+# one-line-per-file sync onto the Dependabot branch, so workflow-sync goes green.
+# A human still merges: the bump forces a fleet Makefile rollout.
 # Secrets: a pull_request run triggered by Dependabot sees only Dependabot secrets, so
 # APP_CLIENT_ID and APP_PRIVATE_KEY must exist as Dependabot secrets in this repo.
 name: Coverage pin sync
@@ -41,9 +43,9 @@ jobs:
           persist-credentials: false
 
       # No secrets in this step: it runs a script from the checked-out PR branch.
-      - name: Sync GoTestCoverageVersion
+      - name: Sync GoTestCoverageVersion and fixture Makefiles
         id: sync
-        run: scripts/coverage-pin-sync.sh .github/workflows/go-coverage.yml internal/syncheck/policy.go
+        run: scripts/coverage-pin-sync.sh .github/workflows/go-coverage.yml internal/syncheck/policy.go internal/syncheck/testdata/*/Makefile
 
       - name: Require App credentials
         if: steps.sync.outputs.changed == 'true' && env.HAS_APP != 'true'
@@ -65,8 +67,9 @@ jobs:
 
       # createCommitOnBranch: GitHub signs the commit and no git credential is written
       # to disk. The App push triggers `synchronize`, so CI re-runs; that run finds
-      # the const already equal (changed=false) and stops.
+      # every file already equal (changed=false) and stops.
       - name: Commit the sync
+        id: commit
         if: steps.sync.outputs.changed == 'true' && steps.app-token.outputs.token != ''
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
@@ -74,20 +77,33 @@ jobs:
           BRANCH: ${{ github.event.pull_request.head.ref }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           VERSION: ${{ steps.sync.outputs.version }}
+          FILES: ${{ steps.sync.outputs.files }}
         run: |
           set -euo pipefail
+          # The script runs from the PR branch: only commit paths it may legitimately touch.
+          for f in $FILES; do
+            if [[ ! "$f" =~ ^internal/syncheck/(policy\.go|testdata/[A-Za-z0-9_-]+/Makefile)$ ]]; then
+              echo "::error::refusing to commit unexpected path from sync step: $f"
+              exit 1
+            fi
+          done
+          additions='[]'
+          for f in $FILES; do
+            additions=$(jq -c --arg path "$f" --arg contents "$(base64 < "$f" | tr -d '\n')" \
+              '. + [{path: $path, contents: $contents}]' <<< "$additions")
+          done
           jq -n \
             --arg query 'mutation($input: CreateCommitOnBranchInput!) { createCommitOnBranch(input: $input) { commit { oid url } } }' \
             --arg repo "$REPO" \
             --arg branch "$BRANCH" \
             --arg oid "$HEAD_SHA" \
-            --arg headline "build(deps): sync GoTestCoverageVersion to $VERSION" \
-            --arg policy "$(base64 < internal/syncheck/policy.go | tr -d '\n')" \
+            --arg headline "build(deps): sync go-test-coverage pins to $VERSION" \
+            --argjson additions "$additions" \
             '{query: $query, variables: {input: {
                branch: {repositoryNameWithOwner: $repo, branchName: $branch},
                expectedHeadOid: $oid,
                message: {headline: $headline},
-               fileChanges: {additions: [{path: "internal/syncheck/policy.go", contents: $policy}]}}}}' \
+               fileChanges: {additions: $additions}}}}' \
             > "$RUNNER_TEMP/commit.json"
           gh api graphql --input "$RUNNER_TEMP/commit.json" > "$RUNNER_TEMP/commit-result.json"
           jq -e '.data.createCommitOnBranch.commit.oid' "$RUNNER_TEMP/commit-result.json" > /dev/null
@@ -99,10 +115,11 @@ jobs:
           REPO: ${{ github.repository }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           VERSION: ${{ steps.sync.outputs.version }}
+          FILES: ${{ steps.sync.outputs.files }}
         run: |
           set -euo pipefail
           gh pr comment "$PR_NUMBER" --repo "$REPO" --body "$(cat <<EOF
-          **Fleet pin change: human merge required.** \`GoTestCoverageVersion\` was synced to \`$VERSION\` by \`coverage-pin-sync.yml\`.
+          **Fleet pin change: human merge required.** The go-test-coverage pins (\`$FILES\`) were synced to \`$VERSION\` by \`coverage-pin-sync.yml\`.
           Merging changes the go-test-coverage version every Go repo must install (\`install-go-test-coverage\` in each Makefile). After merging:
           - Cut the governance tags.
           - Roll the new Makefile pin out through \`workflow-sync\`.

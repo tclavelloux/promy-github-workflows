@@ -13,6 +13,29 @@
         {
           "file": "internal/syncheck/policy.go",
           "const": "UVVersion"
+        },
+        {
+          "file": "internal/syncheck/testdata/pass-python/.uv-version"
+        },
+        {
+          "file": "internal/syncheck/testdata/pass-python/.pre-commit-config.yaml",
+          "pattern": "astral-sh/uv-pre-commit\\n\\s*rev:\\s*v?(\\S+)"
+        },
+        {
+          "file": "internal/syncheck/testdata/pass-python/src/app/pyproject.toml",
+          "pattern": "required-version = \">=(\\S+)\""
+        },
+        {
+          "file": "internal/syncheck/testdata/pass-python/src/worker/pyproject.toml",
+          "pattern": "required-version = \">=(\\S+)\""
+        },
+        {
+          "file": "internal/syncheck/testdata/pass-python/src/app/Dockerfile",
+          "pattern": "ghcr\\.io/astral-sh/uv:(\\S+)"
+        },
+        {
+          "file": "internal/syncheck/testdata/pass-python/src/worker/Dockerfile",
+          "pattern": "ghcr\\.io/astral-sh/uv:(\\S+)"
         }
       ]
     },
@@ -26,6 +49,13 @@
         {
           "file": "internal/syncheck/policy.go",
           "const": "RuffVersion"
+        },
+        {
+          "file": "internal/syncheck/testdata/pass-python/.ruff-version"
+        },
+        {
+          "file": "internal/syncheck/testdata/pass-python/.pre-commit-config.yaml",
+          "pattern": "astral-sh/ruff-pre-commit\\n\\s*rev:\\s*v?(\\S+)"
         }
       ]
     },
@@ -81,6 +111,22 @@
         {
           "file": "internal/syncheck/policy.go",
           "const": "GoTestCoverageVersion"
+        },
+        {
+          "file": "internal/syncheck/testdata/pass-service/Makefile",
+          "pattern": "go install github\\.com/vladopajic/go-test-coverage(?:/v\\d+)?@v(\\S+)"
+        },
+        {
+          "file": "internal/syncheck/testdata/pass-rollout/Makefile",
+          "pattern": "go install github\\.com/vladopajic/go-test-coverage(?:/v\\d+)?@v(\\S+)"
+        },
+        {
+          "file": "internal/syncheck/testdata/pass-library/Makefile",
+          "pattern": "go install github\\.com/vladopajic/go-test-coverage(?:/v\\d+)?@v(\\S+)"
+        },
+        {
+          "file": "internal/syncheck/testdata/event-bus-registry/Makefile",
+          "pattern": "go install github\\.com/vladopajic/go-test-coverage(?:/v\\d+)?@v(\\S+)"
         }
       ]
     },
