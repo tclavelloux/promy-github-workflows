@@ -22,14 +22,14 @@ const (
 	// and pin-drift reports any difference.
 	// The Python profile requires .ruff-version, the ruff-pre-commit rev and
 	// .uv-version to equal these; python-lint ties every other pin to those files.
-	RuffVersion       = "0.17.3" // python-lint.yml ruff-version default
-	OSVScannerVersion = "2.7.0"  // python-vuln.yml and flutter-vuln.yml osv-scanner-version default, .osv-scanner-version (py-vuln and flutter-vuln hooks)
-	UVVersion         = "0.13.5" // fleet uv pin; templates/python/pre-commit-config.yaml uv-pre-commit rev
+	RuffVersion       = "0.17.6" // python-lint.yml ruff-version default
+	OSVScannerVersion = "2.7.1"  // python-vuln.yml and flutter-vuln.yml osv-scanner-version default, .osv-scanner-version (py-vuln and flutter-vuln hooks)
+	UVVersion         = "0.13.7" // fleet uv pin; templates/python/pre-commit-config.yaml uv-pre-commit rev
 
 	// FlutterVersion is the fleet Flutter SDK. The Flutter profile requires
 	// .flutter-version to equal it; flutter-lint and flutter-test install the SDK
 	// from that file.
-	FlutterVersion = "3.50.0"
+	FlutterVersion = "3.50.2"
 
 	// OSVIgnoreMaxDays bounds every osv-scanner ignore: Python has no
 	// reachability analysis, so an ignore must expire and be re-triaged.

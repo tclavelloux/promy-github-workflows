@@ -199,8 +199,8 @@ func TestFlutterDrift(t *testing.T) {
 			writeFile(t, r, "osv-scanner.toml", "[[IgnoredVulns]]\nid = \"GHSA-x\"\nreason = \"r\"\nignoreUntil = 2027-01-16\n")
 		}},
 		{name: "flutter-version missing", do: rm(".flutter-version"), rules: []string{"flutter-version"}, msg: "file missing"},
-		{name: "flutter-version drift", do: func(t *testing.T, r string) { writeFile(t, r, ".flutter-version", "3.47.9\n") }, rules: []string{"flutter-version"}, msg: "want 3.50.0"},
-		{name: "flutter-version with v prefix passes", do: func(t *testing.T, r string) { writeFile(t, r, ".flutter-version", "v3.50.0\n") }},
+		{name: "flutter-version drift", do: func(t *testing.T, r string) { writeFile(t, r, ".flutter-version", "3.47.9\n") }, rules: []string{"flutter-version"}, msg: "want " + FlutterVersion},
+		{name: "flutter-version with v prefix passes", do: func(t *testing.T, r string) { writeFile(t, r, ".flutter-version", "v"+FlutterVersion+"\n") }},
 		{name: "pub entry dropped", edits: []edit{ed(depRel, "package-ecosystem: pub", "package-ecosystem: npm")}, rules: []string{"dependabot"}, msg: `"pub"`},
 		{name: "github-actions entry dropped", edits: []edit{ed(depRel, "package-ecosystem: github-actions", "package-ecosystem: npm")}, rules: []string{"dependabot"}, msg: `"github-actions"`},
 		{name: "dependabot.yml missing", do: rm(depRel), rules: []string{"dependabot"}, msg: "templates/flutter/dependabot.yml"},
