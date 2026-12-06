@@ -7,7 +7,7 @@ const (
 	GovernanceRepo = "tclavelloux/promy-github-workflows"
 
 	// coverage-pin-sync.yml syncs this on Dependabot bumps of go-coverage.yml; a human still merges.
-	GoTestCoverageVersion = "2.23.0"
+	GoTestCoverageVersion = "2.23.1"
 	GolangciLintVersion   = "2.15.0"
 
 	// ProdTraceProcessor is the only trace processor allowed in a Go service's prod
