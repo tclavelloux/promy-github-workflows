@@ -81,6 +81,22 @@
         {
           "file": "internal/syncheck/policy.go",
           "const": "GoTestCoverageVersion"
+        },
+        {
+          "file": "internal/syncheck/testdata/pass-service/Makefile",
+          "pattern": "go install github\\.com/vladopajic/go-test-coverage/v2@v(\\S+)"
+        },
+        {
+          "file": "internal/syncheck/testdata/pass-rollout/Makefile",
+          "pattern": "go install github\\.com/vladopajic/go-test-coverage/v2@v(\\S+)"
+        },
+        {
+          "file": "internal/syncheck/testdata/pass-library/Makefile",
+          "pattern": "go install github\\.com/vladopajic/go-test-coverage/v2@v(\\S+)"
+        },
+        {
+          "file": "internal/syncheck/testdata/event-bus-registry/Makefile",
+          "pattern": "go install github\\.com/vladopajic/go-test-coverage/v2@v(\\S+)"
         }
       ]
     },

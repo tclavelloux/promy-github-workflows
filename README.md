@@ -429,7 +429,7 @@ Not reusable. Monthly and on `workflow_dispatch`, compares every pin in `pin-man
 
 ### `coverage-pin-sync.yml`
 
-Not reusable. Runs on Dependabot PRs that bump `vladopajic/go-test-coverage`. `promy-fleet-bot` commits the matching `GoTestCoverageVersion` change to `policy.go` (via `scripts/coverage-pin-sync.sh`) and comments that a human must merge.
+Not reusable. Runs on Dependabot PRs that bump `vladopajic/go-test-coverage`. `promy-fleet-bot` commits the matching `GoTestCoverageVersion` change to `policy.go` and to the fixture Makefile install lines listed in `pin-manifest.json` (via `scripts/coverage-pin-sync.sh`) and comments that a human must merge.
 
 - Needs `APP_CLIENT_ID` and `APP_PRIVATE_KEY` as Dependabot secrets: Dependabot-triggered runs do not see Actions secrets. Without them the job fails with an error naming the fix.
 - Never automerged. The bump forces a fleet Makefile rollout: [docs/pin-bumps.md](docs/pin-bumps.md).
