@@ -5,6 +5,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -28,26 +29,37 @@ const (
 )
 `
 
-// runSyncScript runs the real script on temp copies. Returns the workflow and
-// policy paths, the GITHUB_OUTPUT contents and the run error.
-func runSyncScript(t *testing.T, workflow, policy string) (policyPath, outputs string, err error) {
+// runSyncScript runs the real script on temp copies. Returns the policy path,
+// the extra Makefile paths (in the order given), the GITHUB_OUTPUT contents and
+// the run error.
+func runSyncScript(t *testing.T, workflow, policy string, makefiles ...string) (policyPath string, mkPaths []string, outputs string, err error) {
 	t.Helper()
 	dir := t.TempDir()
 	wf, pol, out := filepath.Join(dir, "go-coverage.yml"), filepath.Join(dir, "policy.go"), filepath.Join(dir, "out")
-	for p, c := range map[string]string{wf: workflow, pol: policy, out: ""} {
+	files := map[string]string{wf: workflow, pol: policy, out: ""}
+	for i, c := range makefiles {
+		p := filepath.Join(dir, "mk"+strconv.Itoa(i), "Makefile")
+		if merr := os.MkdirAll(filepath.Dir(p), 0o755); merr != nil {
+			t.Fatal(merr)
+		}
+		files[p] = c
+		mkPaths = append(mkPaths, p)
+	}
+	for p, c := range files {
 		if werr := os.WriteFile(p, []byte(c), 0o644); werr != nil {
 			t.Fatal(werr)
 		}
 	}
 	script, _ := filepath.Abs(filepath.Join("..", "..", filepath.FromSlash(covSyncScript)))
-	cmd := exec.Command("bash", "--noprofile", "--norc", script, wf, pol)
+	args := append([]string{"--noprofile", "--norc", script, wf, pol}, mkPaths...)
+	cmd := exec.Command("bash", args...)
 	cmd.Env = append(os.Environ(), "GITHUB_OUTPUT="+out)
 	b, err := cmd.CombinedOutput()
 	o, _ := os.ReadFile(out)
 	if err != nil {
 		err = &scriptErr{err: err, out: string(b)}
 	}
-	return pol, string(o), err
+	return pol, mkPaths, string(o), err
 }
 
 type scriptErr struct {
@@ -59,7 +71,7 @@ func (e *scriptErr) Error() string { return e.err.Error() + ": " + e.out }
 
 func TestCoverageSyncScriptBump(t *testing.T) {
 	old := strings.Replace(covPolicyFmt, "%s", "2.21.0", 1)
-	pol, out, err := runSyncScript(t, strings.Replace(covWorkflowFmt, "%s", "2.23.0", 1), old)
+	pol, _, out, err := runSyncScript(t, strings.Replace(covWorkflowFmt, "%s", "2.23.0", 1), old)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -74,7 +86,7 @@ func TestCoverageSyncScriptBump(t *testing.T) {
 
 func TestCoverageSyncScriptNoop(t *testing.T) {
 	same := strings.Replace(covPolicyFmt, "%s", "2.23.0", 1)
-	pol, out, err := runSyncScript(t, strings.Replace(covWorkflowFmt, "%s", "2.23.0", 1), same)
+	pol, _, out, err := runSyncScript(t, strings.Replace(covWorkflowFmt, "%s", "2.23.0", 1), same)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -98,7 +110,7 @@ func TestCoverageSyncScriptFailures(t *testing.T) {
 		{"two consts", wf, good + "\tGoTestCoverageVersion = \"1.0.0\"\n"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			pol, out, err := runSyncScript(t, tc.workflow, tc.policy)
+			pol, _, out, err := runSyncScript(t, tc.workflow, tc.policy)
 			if err == nil {
 				t.Fatalf("script succeeded, outputs %q", out)
 			}
@@ -109,6 +121,189 @@ func TestCoverageSyncScriptFailures(t *testing.T) {
 				t.Errorf("policy modified on failure:\n%s", b)
 			}
 		})
+	}
+}
+
+const covMakefileFmt = "install-go-test-coverage:\n\tgo install github.com/vladopajic/go-test-coverage/v2@v%s\n\ncheck-coverage: install-go-test-coverage\n"
+
+func covMk(v string) string { return strings.Replace(covMakefileFmt, "%s", v, 1) }
+
+func TestCoverageSyncScriptMultiFile(t *testing.T) {
+	wf := strings.Replace(covWorkflowFmt, "%s", "2.23.1", 1)
+	pol, mks, out, err := runSyncScript(t, wf, strings.Replace(covPolicyFmt, "%s", "2.23.0", 1), covMk("2.23.0"), covMk("2.23.0"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "version=2.23.1\nchanged=true\nfiles=" + pol + " " + mks[0] + " " + mks[1] + "\n"
+	if out != want {
+		t.Errorf("outputs = %q, want %q", out, want)
+	}
+	if b, _ := os.ReadFile(pol); string(b) != strings.Replace(covPolicyFmt, "%s", "2.23.1", 1) {
+		t.Errorf("policy after bump:\n%s", b)
+	}
+	for _, mk := range mks {
+		if b, _ := os.ReadFile(mk); string(b) != covMk("2.23.1") {
+			t.Errorf("Makefile after bump:\n%s", b)
+		}
+	}
+}
+
+func TestCoverageSyncScriptPolicyCurrentFixtureStale(t *testing.T) {
+	wf := strings.Replace(covWorkflowFmt, "%s", "2.23.1", 1)
+	cur := strings.Replace(covPolicyFmt, "%s", "2.23.1", 1)
+	pol, mks, out, err := runSyncScript(t, wf, cur, covMk("2.23.1"), covMk("2.23.0"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "version=2.23.1\nchanged=true\nfiles=" + mks[1] + "\n"; out != want {
+		t.Errorf("outputs = %q, want %q", out, want)
+	}
+	if b, _ := os.ReadFile(pol); string(b) != cur {
+		t.Errorf("current policy modified:\n%s", b)
+	}
+	if b, _ := os.ReadFile(mks[0]); string(b) != covMk("2.23.1") {
+		t.Errorf("current Makefile modified:\n%s", b)
+	}
+}
+
+func TestCoverageSyncScriptNoopWithMakefiles(t *testing.T) {
+	wf := strings.Replace(covWorkflowFmt, "%s", "2.23.0", 1)
+	_, _, out, err := runSyncScript(t, wf, strings.Replace(covPolicyFmt, "%s", "2.23.0", 1), covMk("2.23.0"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "version=2.23.0\nchanged=false\nfiles=\n"; out != want {
+		t.Errorf("outputs = %q, want %q", out, want)
+	}
+}
+
+func TestCoverageSyncScriptSkipsMakefileWithoutLine(t *testing.T) {
+	wf := strings.Replace(covWorkflowFmt, "%s", "2.23.1", 1)
+	other := "all:\n\tgo build ./...\n"
+	pol, mks, out, err := runSyncScript(t, wf, strings.Replace(covPolicyFmt, "%s", "2.23.0", 1), other, covMk("2.23.0"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "version=2.23.1\nchanged=true\nfiles=" + pol + " " + mks[1] + "\n"; out != want {
+		t.Errorf("outputs = %q, want %q", out, want)
+	}
+	if b, _ := os.ReadFile(mks[0]); string(b) != other {
+		t.Errorf("skipped Makefile modified:\n%s", b)
+	}
+}
+
+func TestCoverageSyncScriptTwoInstallLinesFailsWithoutWriting(t *testing.T) {
+	wf := strings.Replace(covWorkflowFmt, "%s", "2.23.1", 1)
+	oldPol := strings.Replace(covPolicyFmt, "%s", "2.23.0", 1)
+	two := covMk("2.23.0") + "\tgo install github.com/vladopajic/go-test-coverage/v2@v2.22.0\n"
+	pol, mks, out, err := runSyncScript(t, wf, oldPol, covMk("2.23.0"), two)
+	if err == nil {
+		t.Fatalf("script succeeded, outputs %q", out)
+	}
+	if out != "" {
+		t.Errorf("failure wrote outputs %q", out)
+	}
+	if b, _ := os.ReadFile(pol); string(b) != oldPol {
+		t.Errorf("policy modified on failure:\n%s", b)
+	}
+	if b, _ := os.ReadFile(mks[0]); string(b) != covMk("2.23.0") {
+		t.Errorf("valid Makefile modified on failure:\n%s", b)
+	}
+	if b, _ := os.ReadFile(mks[1]); string(b) != two {
+		t.Errorf("two-line Makefile modified on failure:\n%s", b)
+	}
+}
+
+func TestCoverageSyncMakefileWithUnrecognisedInstallFails(t *testing.T) {
+	wf := strings.Replace(covWorkflowFmt, "%s", "2.23.1", 1)
+	oldPol := strings.Replace(covPolicyFmt, "%s", "2.23.0", 1)
+	odd := "install-go-test-coverage:\n\tgo install -v github.com/vladopajic/go-test-coverage/v2@v2.22.0\n"
+	pol, mks, out, err := runSyncScript(t, wf, oldPol, covMk("2.23.0"), odd)
+	if err == nil {
+		t.Fatalf("script succeeded, outputs %q", out)
+	}
+	if out != "" {
+		t.Errorf("failure wrote outputs %q", out)
+	}
+	if b, _ := os.ReadFile(pol); string(b) != oldPol {
+		t.Errorf("policy modified on failure:\n%s", b)
+	}
+	if b, _ := os.ReadFile(mks[0]); string(b) != covMk("2.23.0") {
+		t.Errorf("valid Makefile modified on failure:\n%s", b)
+	}
+}
+
+// The sync script runs from the PR branch, so the commit step must refuse any path
+// it prints other than policy.go and a direct testdata/<fixture>/Makefile. Runs the
+// guard (the run script up to building additions) under bash.
+func TestCoverageSyncWorkflowCommitStepGuardsPaths(t *testing.T) {
+	run := scalar(val(covSyncStep(t, "commit"), "run"))
+	cut := strings.Index(run, "additions='[]'")
+	if cut < 0 {
+		t.Fatalf("commit step has no additions='[]' line to cut the guard at")
+	}
+	guard := run[:cut]
+	for _, tc := range []struct {
+		files string
+		ok    bool
+	}{
+		{"internal/syncheck/policy.go internal/syncheck/testdata/pass-service/Makefile", true},
+		{"internal/syncheck/testdata/event-bus-registry/Makefile", true},
+		{"scripts/automerge-gate.sh", false},
+		{"internal/syncheck/testdata/../../../Makefile", false},
+		{"internal/syncheck/testdata/a/b/Makefile", false},
+		{"internal/syncheck/policy.go Makefile", false},
+		{"internal/syncheck/policyXgo", false},
+	} {
+		cmd := exec.Command("bash", "--noprofile", "--norc", "-c", guard)
+		cmd.Env = append(os.Environ(), "FILES="+tc.files)
+		out, err := cmd.CombinedOutput()
+		if (err == nil) != tc.ok {
+			t.Errorf("FILES=%q: guard ok=%v, want %v (output %q)", tc.files, err == nil, tc.ok, out)
+		}
+	}
+}
+
+func TestCoverageSyncCoversManifest(t *testing.T) {
+	installRe := regexp.MustCompile(`go install github\.com/vladopajic/go-test-coverage/v2@v\S+`)
+	onDisk := map[string]bool{}
+	mks, err := filepath.Glob(filepath.Join("testdata", "*", "Makefile"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, mk := range mks {
+		rel := "internal/syncheck/" + filepath.ToSlash(mk)
+		if installRe.Match(govRead(t, rel)) {
+			onDisk[rel] = true
+		}
+	}
+	if len(onDisk) == 0 {
+		t.Fatal("no testdata Makefile carries a go-test-coverage install line; the glob is broken")
+	}
+	inManifest := map[string]bool{}
+	for _, p := range loadPinManifest(t) {
+		if p.Name != "go-test-coverage" {
+			continue
+		}
+		for _, l := range p.Locations {
+			if l.Pattern != "" && strings.Contains(l.Pattern, "go-test-coverage/v2@v") {
+				inManifest[l.File] = true
+			}
+		}
+	}
+	for f := range onDisk {
+		if !inManifest[f] {
+			t.Errorf("%s has a go-test-coverage install line but is not a go-test-coverage pattern location in %s", f, pinManifestFile)
+		}
+	}
+	for f := range inManifest {
+		if m, _ := filepath.Match("internal/syncheck/testdata/*/Makefile", f); !m {
+			t.Errorf("%s lists %s as a go-test-coverage install-line location, but %s does not pass that file to %s", pinManifestFile, f, covSyncYML, covSyncScript)
+			continue
+		}
+		if !onDisk[f] {
+			t.Errorf("%s lists %s as a go-test-coverage install-line location, but the file has none", pinManifestFile, f)
+		}
 	}
 }
 
@@ -177,5 +372,34 @@ func TestCoverageSyncWorkflowSyncStepHasNoSecrets(t *testing.T) {
 	perms := path(govYAML(t, covSyncYML), "permissions")
 	if scalar(val(perms, "contents")) != "read" || len(perms.Content) != 2 {
 		t.Errorf("top-level permissions must be exactly contents: read")
+	}
+}
+
+// An unmatched workflow glob reaches the script as a literal path: fail naming it.
+func TestCoverageSyncMissingMakefileFails(t *testing.T) {
+	dir := t.TempDir()
+	wf, pol, out := filepath.Join(dir, "go-coverage.yml"), filepath.Join(dir, "policy.go"), filepath.Join(dir, "out")
+	policy := strings.Replace(covPolicyFmt, "%s", "2.21.0", 1)
+	for p, c := range map[string]string{wf: strings.Replace(covWorkflowFmt, "%s", "2.23.0", 1), pol: policy, out: ""} {
+		if err := os.WriteFile(p, []byte(c), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	script, _ := filepath.Abs(filepath.Join("..", "..", filepath.FromSlash(covSyncScript)))
+	missing := filepath.Join(dir, "testdata", "*", "Makefile")
+	cmd := exec.Command("bash", "--noprofile", "--norc", script, wf, pol, missing)
+	cmd.Env = append(os.Environ(), "GITHUB_OUTPUT="+out)
+	b, err := cmd.CombinedOutput()
+	if err == nil {
+		t.Fatalf("script succeeded on a missing Makefile: %s", b)
+	}
+	if !strings.Contains(string(b), "not a file") {
+		t.Errorf("error output %q does not say the Makefile is not a file", b)
+	}
+	if o, _ := os.ReadFile(out); len(o) != 0 {
+		t.Errorf("failure wrote outputs %q", o)
+	}
+	if got, _ := os.ReadFile(pol); string(got) != policy {
+		t.Errorf("policy modified on failure:\n%s", got)
 	}
 }
