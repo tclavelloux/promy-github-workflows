@@ -61,7 +61,7 @@ repos:
 
   # rev must equal .uv-version: the hook installs uv at this version (python-lint checks it).
   - repo: https://github.com/astral-sh/uv-pre-commit
-    rev: 0.13.5
+    rev: 0.13.7
     hooks:
       - id: uv-lock
         alias: uv-lock-app
@@ -88,7 +88,7 @@ repos:
 
   # rev must equal .ruff-version (workflow-sync ruff-version rule); config in ruff.toml.
   - repo: https://github.com/astral-sh/ruff-pre-commit
-    rev: v0.17.3
+    rev: v0.17.6
     hooks:
       # Keep markdown out of scope (ruff 0.17 formats code blocks in *.md by default).
       - id: ruff-check

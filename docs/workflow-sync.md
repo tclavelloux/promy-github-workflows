@@ -143,8 +143,8 @@ Source of truth: `internal/syncheck/policy.go`, `internal/syncheck/profile.go` a
 
 | Rule | File | Invariant | Why |
 |---|---|---|---|
-| `uv-version` | `.uv-version` | Equals `UVVersion` (`0.13.5`), leading `v` ignored | The fleet's uv decision; python-lint ties the uv-pre-commit rev, `[tool.uv] required-version` floors and Dockerfile uv tags to this file |
-| `ruff-version` | `.ruff-version`, `.pre-commit-config.yaml` | `.ruff-version` equals `RuffVersion` (`0.17.3`, the python-lint default); an `astral-sh/ruff-pre-commit` entry exists with `rev: v0.17.3` | Local ruff equals CI ruff. python-lint only warns on this drift; the pinned hook rev makes the bump deliberate |
+| `uv-version` | `.uv-version` | Equals `UVVersion` (`0.13.7`), leading `v` ignored | The fleet's uv decision; python-lint ties the uv-pre-commit rev, `[tool.uv] required-version` floors and Dockerfile uv tags to this file |
+| `ruff-version` | `.ruff-version`, `.pre-commit-config.yaml` | `.ruff-version` equals `RuffVersion` (`0.17.6`, the python-lint default); an `astral-sh/ruff-pre-commit` entry exists with `rev: v0.17.6` | Local ruff equals CI ruff. python-lint only warns on this drift; the pinned hook rev makes the bump deliberate |
 | `python-version` | `<project>/.python-version` | Exists in every uv project and starts with `X.Y` | uv, `requires-python` and `FROM python:X.Y` read it; python-lint compares them |
 | `poetry-lock` | any `poetry.lock` | None tracked | uv is the toolchain; a stale lock misleads Dependabot and scanners |
 | `coverage-floor` | `<project>/pyproject.toml` | For every project in the `test` job's `projects` (every uv project if unreadable): `[tool.coverage.report] fail_under` is an integer or float in (0, 100] (table, dotted-key or inline-table form) | Same semantics as `scripts/python_coverage_floor.py`, caught at commit time instead of in CI. A missing floor is an error, never zero |
