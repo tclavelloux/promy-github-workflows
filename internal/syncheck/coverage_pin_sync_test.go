@@ -106,6 +106,7 @@ func TestCoverageSyncScriptFailures(t *testing.T) {
 	}{
 		{"missing pin comment", "      - uses: vladopajic/go-test-coverage@6890500b00a7e5862e54662c04ea9fa7c799ce1e\n", good},
 		{"two pins", wf + wf, good},
+		{"new major version", strings.Replace(covWorkflowFmt, "%s", "3.0.0", 1), good},
 		{"missing const", wf, "package syncheck\n\nconst GolangciLintVersion = \"2.15.0\"\n"},
 		{"two consts", wf, good + "\tGoTestCoverageVersion = \"1.0.0\"\n"},
 	} {

@@ -25,6 +25,15 @@ if [ "$count" -ne 1 ]; then
   exit 1
 fi
 version=$(printf '%s' "$matches" | sed -E 's/.*#[[:space:]]*v//')
+# The install path is the /v2 module: a new major needs a hand edit of this script,
+# coverageInstallRe (makefile.go) and every Makefile, never a silent v2@v3.x pin.
+case "$version" in
+  2.*) ;;
+  *)
+    echo "::error::go-coverage.yml pins go-test-coverage v$version, but the install path is the /v2 module: update the module path by hand" >&2
+    exit 1
+    ;;
+esac
 
 const_re='^([[:space:]]*GoTestCoverageVersion[[:space:]]*=[[:space:]]*)"[^"]*"'
 const_count=$(grep -Ec "$const_re" "$policy" || true)
@@ -60,6 +69,10 @@ stage() {
 
 if [ "$current" != "$version" ]; then
   stage "$policy" "s/$const_re/\\1\"$version\"/"
+  if [ "${#targets[@]}" -eq 0 ]; then
+    echo "::error::$policy: GoTestCoverageVersion is $current, want $version, but the rewrite changed nothing" >&2
+    exit 1
+  fi
 fi
 
 install_re='go install github\.com/vladopajic/go-test-coverage/v2@v[^[:space:]]+'

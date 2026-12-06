@@ -1,7 +1,8 @@
 # Governance-internal, not reusable: no tag, no WorkflowMajors entry.
 # Dependabot bumps only the go-test-coverage action SHA in go-coverage.yml; policy.go
-# GoTestCoverageVersion and the install line of each fixture Makefile (pin-manifest.json
-# lists them) must equal it. This workflow has promy-fleet-bot commit that
+# GoTestCoverageVersion and the install line of each internal/syncheck/testdata/*/Makefile
+# (the sync step's glob; TestCoverageSyncCoversManifest keeps pin-manifest.json equal to
+# it) must equal it. This workflow has promy-fleet-bot commit that
 # one-line-per-file sync onto the Dependabot branch, so workflow-sync goes green.
 # A human still merges: the bump forces a fleet Makefile rollout.
 # Secrets: a pull_request run triggered by Dependabot sees only Dependabot secrets, so

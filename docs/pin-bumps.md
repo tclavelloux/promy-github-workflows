@@ -69,6 +69,7 @@ go-test-coverage:
 
 1. Governance, Dependabot PR: [`coverage-pin-sync.yml`](../.github/workflows/coverage-pin-sync.yml) has `promy-fleet-bot` commit the `GoTestCoverageVersion` sync plus the fixture Makefile install lines (listed in [`pin-manifest.json`](../pin-manifest.json)) and comment that a human must merge. Requires `APP_CLIENT_ID` and `APP_PRIVATE_KEY` as Dependabot secrets; without them the job fails red.
    - By hand: bump the action SHA in `go-coverage.yml`, `GoTestCoverageVersion` in `policy.go` and the fixture Makefiles listed in `pin-manifest.json` in one PR.
+   - New major (v3+): the sync fails; change the `/v2` module path by hand in `scripts/coverage-pin-sync.sh`, `coverageInstallRe` (`internal/syncheck/makefile.go`) and every Makefile.
 2. Resolve the SHA: `gh api repos/vladopajic/go-test-coverage/git/ref/tags/vX.Y.Z`. When `object.type` is `tag` (annotated), dereference: `gh api repos/vladopajic/go-test-coverage/git/tags/<sha>` and use `object.sha`.
 3. After merging, cut the governance tags, then roll the Makefile pin out to every Go consumer through `workflow-sync`: `go install github.com/vladopajic/go-test-coverage/v2@vX.Y.Z` in `install-go-test-coverage`.
 
