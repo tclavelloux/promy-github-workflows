@@ -2,6 +2,7 @@ package syncheck
 
 import (
 	"regexp"
+	"strconv"
 	"strings"
 )
 
@@ -96,7 +97,18 @@ func (c *checker) loadMakefile() (*makefile, bool) {
 	return parseMakefile(c.files[MakefileRel]), true
 }
 
-var coverageInstallRe = regexp.MustCompile(`go install github\.com/vladopajic/go-test-coverage/v2@(\S+)`)
+// coverageInstallRe matches any major: Go puts a v2+ major in the module path.
+var coverageInstallRe = regexp.MustCompile(`go install (github\.com/vladopajic/go-test-coverage(?:/v\d+)?@\S+)`)
+
+// goTestCoverageInstall is the `go install` target for version: the module path carries
+// the major from v2 on (github.com/vladopajic/go-test-coverage/v2@v2.23.0).
+func goTestCoverageInstall(version string) string {
+	path := "github.com/vladopajic/go-test-coverage"
+	if major, err := strconv.Atoi(strings.SplitN(version, ".", 2)[0]); err == nil && major >= 2 {
+		path += "/v" + strconv.Itoa(major)
+	}
+	return path + "@v" + version
+}
 
 func (c *checker) checkMakefile() {
 	mk, ok := c.loadMakefile()
@@ -182,12 +194,12 @@ func (c *checker) checkMakeSetup(mk *makefile) {
 }
 
 func (c *checker) checkMakeCoverage(mk *makefile) {
-	want := "v" + GoTestCoverageVersion
+	want := goTestCoverageInstall(GoTestCoverageVersion)
 	t := mk.targets["install-go-test-coverage"]
 	switch t {
 	case nil:
 		c.add(MakefileRel, 0, ruleMakeCoveragePin,
-			"no `install-go-test-coverage` target; add one running `go install github.com/vladopajic/go-test-coverage/v2@%s`", want)
+			"no `install-go-test-coverage` target; add one running `go install %s`", want)
 	default:
 		found := ""
 		ln := t.line
@@ -200,10 +212,10 @@ func (c *checker) checkMakeCoverage(mk *makefile) {
 		if found != want {
 			if found == "" {
 				c.add(MakefileRel, ln, ruleMakeCoveragePin,
-					"`install-go-test-coverage` has no `go install github.com/vladopajic/go-test-coverage/v2@%s` line", want)
+					"`install-go-test-coverage` has no `go install %s` line", want)
 			} else {
 				c.add(MakefileRel, ln, ruleMakeCoveragePin,
-					"go-test-coverage installed at @%s; want @%s (go-coverage.yml runs v%s, so local and CI would measure differently)",
+					"go-test-coverage installed as %s; want %s (go-coverage.yml runs v%s, so local and CI would measure differently)",
 					found, want, GoTestCoverageVersion)
 			}
 		}

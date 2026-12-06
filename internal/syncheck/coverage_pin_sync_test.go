@@ -106,7 +106,7 @@ func TestCoverageSyncScriptFailures(t *testing.T) {
 	}{
 		{"missing pin comment", "      - uses: vladopajic/go-test-coverage@6890500b00a7e5862e54662c04ea9fa7c799ce1e\n", good},
 		{"two pins", wf + wf, good},
-		{"new major version", strings.Replace(covWorkflowFmt, "%s", "3.0.0", 1), good},
+		{"version not X.Y.Z", strings.Replace(covWorkflowFmt, "%s", "next", 1), good},
 		{"missing const", wf, "package syncheck\n\nconst GolangciLintVersion = \"2.15.0\"\n"},
 		{"two consts", wf, good + "\tGoTestCoverageVersion = \"1.0.0\"\n"},
 	} {
@@ -146,6 +146,26 @@ func TestCoverageSyncScriptMultiFile(t *testing.T) {
 		if b, _ := os.ReadFile(mk); string(b) != covMk("2.23.1") {
 			t.Errorf("Makefile after bump:\n%s", b)
 		}
+	}
+}
+
+// A new major moves the module path too (Go puts a v2+ major in it), so the synced
+// line stays installable.
+func TestCoverageSyncScriptMajorBump(t *testing.T) {
+	wf := strings.Replace(covWorkflowFmt, "%s", "3.0.0", 1)
+	pol, mks, out, err := runSyncScript(t, wf, strings.Replace(covPolicyFmt, "%s", "2.23.0", 1), covMk("2.23.0"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "version=3.0.0\nchanged=true\nfiles=" + pol + " " + mks[0] + "\n"; out != want {
+		t.Errorf("outputs = %q, want %q", out, want)
+	}
+	if b, _ := os.ReadFile(pol); string(b) != strings.Replace(covPolicyFmt, "%s", "3.0.0", 1) {
+		t.Errorf("policy after major bump:\n%s", b)
+	}
+	want := strings.Replace(covMk("3.0.0"), "go-test-coverage/v2@", "go-test-coverage/v3@", 1)
+	if b, _ := os.ReadFile(mks[0]); string(b) != want {
+		t.Errorf("Makefile after major bump:\n%s\nwant:\n%s", b, want)
 	}
 }
 
@@ -266,7 +286,7 @@ func TestCoverageSyncWorkflowCommitStepGuardsPaths(t *testing.T) {
 }
 
 func TestCoverageSyncCoversManifest(t *testing.T) {
-	installRe := regexp.MustCompile(`go install github\.com/vladopajic/go-test-coverage/v2@v\S+`)
+	installRe := regexp.MustCompile(`go install github\.com/vladopajic/go-test-coverage(?:/v\d+)?@v\S+`)
 	onDisk := map[string]bool{}
 	mks, err := filepath.Glob(filepath.Join("testdata", "*", "Makefile"))
 	if err != nil {
@@ -287,7 +307,7 @@ func TestCoverageSyncCoversManifest(t *testing.T) {
 			continue
 		}
 		for _, l := range p.Locations {
-			if l.Pattern != "" && strings.Contains(l.Pattern, "go-test-coverage/v2@v") {
+			if l.Pattern != "" && strings.Contains(l.Pattern, "go-test-coverage") {
 				inManifest[l.File] = true
 			}
 		}
