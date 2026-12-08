@@ -5,6 +5,7 @@
 - Dependabot already covers GitHub Actions SHAs, `uv.lock` dependencies and Docker tags. Do not add those to the manifest.
 - `workflow-sync` and `python-lint` fail when copies of a pin disagree with each other or with `policy.go`. They do not detect "behind upstream".
 - Bumping a `policy.go` constant turns every consumer's CI red until it follows. That is the forcing function: release first, then bump consumers.
+- Any edit to `templates/flutter/pre-commit-config.yaml` (hooks rev, template revs) also copies it over `internal/syncheck/testdata/pass-flutter/.pre-commit-config.yaml`: `TestTemplatesFlutter` in `internal/syncheck/flutter_profile_test.go` requires them identical.
 
 ## Manifest
 
