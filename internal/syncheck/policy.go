@@ -208,6 +208,15 @@ var HygieneHooks = []string{
 	"end-of-file-fixer", "trailing-whitespace",
 }
 
+// HygieneRequiredArgs are the args a hygiene hook needs to do anything in CI:
+// check-added-large-files only checks newly staged files without --enforce-all,
+// check-merge-conflict only fires in a merge without --assume-in-merge.
+// A trailing "=" is a prefix: any value counts (--maxkb=<n>).
+var HygieneRequiredArgs = map[string][]string{
+	"check-added-large-files": {"--enforce-all", "--maxkb="},
+	"check-merge-conflict":    {"--assume-in-merge"},
+}
+
 // HygieneKeepProbes are the paths no hygiene hook may hide, by exclude or by a
 // top-level files/exclude: hiding them disables the gate where it matters most.
 // Each profile adds one hand-written source file (the *SourceProbe constants).

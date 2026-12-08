@@ -48,7 +48,7 @@ func TestSyncRulesDrift(t *testing.T) {
 		{name: "manifest hooks absent", edits: []edit{
 			ed(pcRel, "      - id: trailing-whitespace\n        stages: [pre-commit]\n", ""),
 			ed(pcRel, "      - id: end-of-file-fixer\n        stages: [pre-commit]\n", ""),
-			ed(pcRel, "      - id: check-added-large-files\n        stages: [pre-commit]\n", ""),
+			ed(pcRel, "      - id: check-added-large-files\n        stages: [pre-commit]\n        args: [--maxkb=1024, --enforce-all]\n", ""),
 		}, rules: []string{"precommit-hygiene-hooks"}, msg: "check-added-large-files"},
 		{name: "governance rev hooks/v1", edits: []edit{ed(pcRel, "rev: hooks/v1.2.0", "rev: hooks/v1")}, rules: []string{"precommit-governance-repo"}, msg: "resolves a moving tag"},
 		{name: "governance rev main", edits: []edit{ed(pcRel, "rev: hooks/v1.2.0", "rev: main")}, rules: []string{"precommit-governance-repo", "precommit-rev"}, msg: `"main"`},

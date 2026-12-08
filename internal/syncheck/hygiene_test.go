@@ -126,6 +126,36 @@ func TestHygieneHooksDrift(t *testing.T) {
 		{"verbose multi-line exclude is fine", func(t *testing.T, r string) {
 			setHookKey(t, r, "check-json", "exclude", "        exclude: |\n          (?x)\n          ^vendor/   # third party\n          | ^gen/\n")
 		}, ""},
+		{"large files without --enforce-all", func(t *testing.T, r string) {
+			setHookKey(t, r, "check-added-large-files", "args", "        args: [--maxkb=1024]\n")
+		}, "check-added-large-files: args lack --enforce-all"},
+		{"large files without args", func(t *testing.T, r string) {
+			setHookKey(t, r, "check-added-large-files", "args", "")
+		}, "check-added-large-files: args lack --enforce-all"},
+		{"large files without --maxkb", func(t *testing.T, r string) {
+			setHookKey(t, r, "check-added-large-files", "args", "        args: [--enforce-all]\n")
+		}, "check-added-large-files: args lack --maxkb=<n>"},
+		{"large files with another maxkb is fine", func(t *testing.T, r string) {
+			setHookKey(t, r, "check-added-large-files", "args", "        args: [--maxkb=2048, --enforce-all]\n")
+		}, ""},
+		{"large files maxkb as two tokens is fine", func(t *testing.T, r string) {
+			setHookKey(t, r, "check-added-large-files", "args", "        args: [--maxkb, '2048', --enforce-all]\n")
+		}, ""},
+		{"large files maxkb not a number", func(t *testing.T, r string) {
+			setHookKey(t, r, "check-added-large-files", "args", "        args: [--maxkb=abc, --enforce-all]\n")
+		}, "check-added-large-files: args lack --maxkb="},
+		{"large files maxkb zero", func(t *testing.T, r string) {
+			setHookKey(t, r, "check-added-large-files", "args", "        args: [--maxkb=0, --enforce-all]\n")
+		}, "check-added-large-files: args lack --maxkb="},
+		{"large files bare maxkb without value", func(t *testing.T, r string) {
+			setHookKey(t, r, "check-added-large-files", "args", "        args: [--enforce-all, --maxkb]\n")
+		}, "check-added-large-files: args lack --maxkb="},
+		{"merge-conflict without --assume-in-merge", func(t *testing.T, r string) {
+			setHookKey(t, r, "check-merge-conflict", "args", "")
+		}, "check-merge-conflict: args lack --assume-in-merge"},
+		{"merge-conflict with other args only", func(t *testing.T, r string) {
+			setHookKey(t, r, "check-merge-conflict", "args", "        args: [--foo]\n")
+		}, "check-merge-conflict: args lack --assume-in-merge"},
 		{"args stay free", func(t *testing.T, r string) {
 			setHookKey(t, r, "check-yaml", "args", "        args: [--unsafe]\n")
 		}, ""},
