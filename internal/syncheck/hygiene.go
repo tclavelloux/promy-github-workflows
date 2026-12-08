@@ -3,6 +3,7 @@ package syncheck
 import (
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	"go.yaml.in/yaml/v3"
@@ -102,6 +103,7 @@ func (c *checker) checkHygieneHook(root *yaml.Node, h *pcHook) {
 			bad(line(kn, h.line), "%s overrides what the hook runs; remove it (args stay free)", k)
 		}
 	}
+	c.checkHygieneArgs(h, n)
 	// Without its own `stages`, the hook inherits default_stages, which
 	// precommit-default-stages already requires to be {pre-commit}.
 	if sn := val(n, "stages"); sn != nil && slices.Contains(hygieneStageHooks, h.id) {
@@ -136,6 +138,59 @@ func (c *checker) checkHygieneHook(root *yaml.Node, h *pcHook) {
 			}
 		}
 	}
+}
+
+// checkHygieneArgs requires the args HygieneRequiredArgs lists, so the hook
+// also checks the whole tree in CI.
+func (c *checker) checkHygieneArgs(h *pcHook, n *yaml.Node) {
+	want := HygieneRequiredArgs[h.id]
+	if len(want) == 0 {
+		return
+	}
+	var have []string
+	argsNode := val(n, "args")
+	if argsNode != nil {
+		for _, a := range argsNode.Content {
+			have = append(have, scalar(a))
+		}
+	}
+	ln := h.line
+	if argsNode != nil {
+		ln = line(argsNode, h.line)
+	}
+	for _, w := range want {
+		if hasHygieneArg(have, w) {
+			continue
+		}
+		shown := w
+		if strings.HasSuffix(w, "=") {
+			shown += "<n> (or `--maxkb`, `<n>`), n a positive integer"
+		}
+		c.add(PreCommitConfig, ln, rulePCHygiene,
+			"%s: args lack %s; CI runs the hook on the whole tree and it is a no-op without it; add it (see %s)", h.id, shown, c.prof.hygieneTpl)
+	}
+}
+
+// hasHygieneArg reports whether args carry the wanted flag. A wanted flag
+// ending in "=" takes a positive integer, as `--flag=<n>` or `--flag`, `<n>`.
+func hasHygieneArg(have []string, want string) bool {
+	flag, valued := strings.CutSuffix(want, "=")
+	if !valued {
+		return slices.Contains(have, want)
+	}
+	positive := func(s string) bool {
+		n, err := strconv.Atoi(s)
+		return err == nil && n > 0
+	}
+	for i, a := range have {
+		if v, ok := strings.CutPrefix(a, flag+"="); ok && positive(v) {
+			return true
+		}
+		if a == flag && i+1 < len(have) && positive(have[i+1]) {
+			return true
+		}
+	}
+	return false
 }
 
 // compilePCRegex compiles a pre-commit pattern (Python re.search) with Go's

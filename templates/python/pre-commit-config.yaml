@@ -24,7 +24,7 @@ repos:
       # Model weights and scraped data stay out of git (see .gitignore).
       - id: check-added-large-files
         stages: [pre-commit]
-        args: [--maxkb=1024]
+        args: [--maxkb=1024, --enforce-all]
       # basedpyright writes the baseline without a final newline.
       - id: trailing-whitespace
         stages: [pre-commit]
@@ -33,6 +33,7 @@ repos:
         stages: [pre-commit]
         exclude: '(^|/)\.basedpyright/baseline\.json$'
       - id: check-merge-conflict
+        args: [--assume-in-merge]
       - id: check-yaml
       - id: check-json
 
