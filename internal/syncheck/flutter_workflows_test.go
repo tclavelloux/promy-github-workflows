@@ -133,6 +133,20 @@ func TestFlutterLintRunsWorkflowSync(t *testing.T) {
 	}
 }
 
+func TestFlutterLintRunsL10nGuard(t *testing.T) {
+	const rel = ".github/workflows/flutter-lint.yml"
+	doc := govYAML(t, rel)
+	if in := path(doc, "on", "workflow_call", "inputs", "l10n-guard"); in == nil || scalar(val(in, "type")) != "boolean" || !isBool(val(in, "default"), false) {
+		t.Errorf("%s needs a boolean input l10n-guard defaulting to false", rel)
+	}
+	if !strings.Contains(string(govRead(t, rel)), "pre-commit run flutter-l10n-guard --all-files") {
+		t.Errorf("%s must run `pre-commit run flutter-l10n-guard --all-files`", rel)
+	}
+	if !strings.Contains(string(govRead(t, rel)), "inputs.l10n-guard && !cancelled() && steps.flutter-sdk.outcome == 'success'") {
+		t.Errorf("%s must gate the l10n-guard step on the Flutter SDK setup succeeding", rel)
+	}
+}
+
 // Analyze still reports after a format failure, but never after a failed setup:
 // without the SDK or packages it only buries the root cause.
 func TestFlutterLintAnalyzeNeedsDeps(t *testing.T) {

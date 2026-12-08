@@ -13,6 +13,11 @@ on:
         required: false
         type: boolean
         default: false
+      l10n-guard:
+        description: "Run the fleet `flutter-l10n-guard` pre-commit hook at the caller's pinned `rev:` over the whole repo: it fails on hard-coded UI strings. Requires `- id: flutter-l10n-guard` under the promy-github-workflows entry of the caller's .pre-commit-config.yaml."
+        required: false
+        type: boolean
+        default: false
       zizmor:
         description: "Run zizmor (`--persona=regular`) over the caller's `.github/workflows/`. The caller's `.github/zizmor.yml` (copied from `templates/zizmor.yml`) is auto-discovered; without it zizmor's default hash-pin policy flags every governance `<name>/v<major>` ref."
         required: false
@@ -58,6 +63,7 @@ jobs:
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        id: flutter-sdk
         with:
           channel: stable
           flutter-version: ${{ steps.flutter.outputs.version }}
@@ -92,6 +98,14 @@ jobs:
         env:
           PRE_COMMIT_VERSION: 4.6.0
         run: pipx run --spec "pre-commit==${PRE_COMMIT_VERSION}" pre-commit run workflow-sync --all-files --color=never
+
+      # The hook is `language: dart`: pre-commit compiles it with the Flutter SDK's
+      # dart, already on PATH from the setup step above.
+      - name: Check hard-coded UI strings (flutter-l10n-guard)
+        if: ${{ inputs.l10n-guard && !cancelled() && steps.flutter-sdk.outcome == 'success' }}
+        env:
+          PRE_COMMIT_VERSION: 4.6.0
+        run: pipx run --spec "pre-commit==${PRE_COMMIT_VERSION}" pre-commit run flutter-l10n-guard --all-files --color=never
 
       # Verified against the pinned digest, not a checksum file fetched from the
       # same release: zizmor publishes none, and a tampered release would ship a

@@ -15,6 +15,7 @@ repos:
       - id: no-direct-commit-to-main
       - id: flutter-vuln
       - id: workflow-sync
+      - id: flutter-l10n-guard
 
   - repo: https://github.com/pre-commit/pre-commit-hooks
     rev: v6.0.0

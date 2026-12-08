@@ -136,6 +136,7 @@ func (c *checker) checkPreCommit() {
 	}
 	if c.prof == flutterProfile {
 		c.checkDartHooks(root, repos)
+		c.checkL10nGuardHook(repos)
 	}
 	if c.prof == goProfile {
 		c.checkGoHooks(repos)

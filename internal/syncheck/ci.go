@@ -104,6 +104,9 @@ func (c *checker) checkCI() {
 	if c.prof != docsProfile { // docs-lint always runs workflow-sync; it has no input to switch off
 		c.ciLintSync(byName)
 	}
+	if c.prof == flutterProfile {
+		c.ciL10nGuard(byName)
+	}
 	c.ciAutomerge(order, byName)
 }
 

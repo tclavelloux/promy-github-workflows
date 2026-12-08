@@ -15,6 +15,37 @@ func (c *checker) checkFlutterRepoFiles() {
 		"the fleet Flutter SDK pin; flutter-lint and flutter-test install the SDK from this file")
 }
 
+const ruleFlutterL10nGuard = "flutter-l10n-guard"
+
+var _ = register(ruleFlutterL10nGuard)
+
+// ciL10nGuard requires the ci.yml lint job to switch the guard on.
+func (c *checker) ciL10nGuard(byName map[string]ciJob) {
+	j, ok := byName["lint"]
+	if !ok {
+		return
+	}
+	n := path(j.node, "with", "l10n-guard")
+	if !isBool(n, true) {
+		c.add(ciFile, line(n, j.line()), ruleFlutterL10nGuard, `job "lint" with.l10n-guard = %s; want boolean true (add `+"`with: {l10n-guard: true}`"+` to block hard-coded UI strings in CI)`, orAbsent(n))
+	}
+}
+
+// checkL10nGuardHook requires the governance entry to list the guard hook.
+func (c *checker) checkL10nGuardHook(repos []*pcRepo) {
+	for _, r := range repos {
+		if normRepoURL(r.url) != GovernanceHookRepoURL {
+			continue
+		}
+		if r.hasHook(HookFlutterL10n) {
+			return
+		}
+		c.add(PreCommitConfig, r.line, ruleFlutterL10nGuard, "governance repo entry has no hook %q; add it (see %s)", HookFlutterL10n, c.prof.precommitTpl)
+		return
+	}
+	// no governance entry: precommit-governance-repo already reports it
+}
+
 const rulePCDartHooks = "precommit-dart-hooks"
 
 var _ = register(rulePCDartHooks)
