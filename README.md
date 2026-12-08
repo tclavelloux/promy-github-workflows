@@ -82,6 +82,7 @@ Fails on:
 - `golangci-lint config verify`: `.golangci.yml` invalid for the pinned version.
 - `go mod tidy -diff`: `go.mod`/`go.sum` not tidy (Go 1.23+).
 - `workflow-sync` findings, when `workflow-sync: true` (required by rule `ci-lint-sync`). Runs as the last step, even after an earlier failure. Needs `- id: workflow-sync` in the caller's `.pre-commit-config.yaml`.
+- [hygiene hooks](#hygiene-hooks-in-ci): always on, docs-only PRs included.
 - `zizmor` findings (`--persona=regular` over `.github/workflows/`), when `zizmor: true`. Runs after `workflow-sync`. Inputs `zizmor-version` and `zizmor-sha256` default to this repo's `.zizmor-version` and `.zizmor-sha256`; a different version needs its own digest.
 
 A `.golangci-version` that differs from the `golangci-lint-version` default emits a `::warning`, never a failure.
@@ -183,7 +184,7 @@ jobs:
 
 - Check name per project: `check / check (src/store)`.
 - Inputs: `projects`, `ruff-version`, `deptry-args`, `baseline-file`, `require-baseline`, `basedpyright-args`, `markers`, `pytest-args`, `osv-scanner-version`, `osv-scanner-sha256`, `osv-args`, `workflow-sync`, `zizmor`, `zizmor-version`, `zizmor-sha256`. Defaults and semantics equal those of the four workflows below; `args` became `basedpyright-args`, `pytest-args` and `osv-args`.
-- Steps and failure conditions: the tables of `python-lint`, `python-typecheck`, `python-test` and `python-vuln` below. Once per run (matrix index 0): ruff, pin drift, `.python-version`, `projects`, `workflow-sync`, `zizmor` (when `zizmor: true`).
+- Steps and failure conditions: the tables of `python-lint` ([hygiene hooks](#hygiene-hooks-in-ci) included), `python-typecheck`, `python-test` and `python-vuln` below. Once per run (matrix index 0): ruff, pin drift, `.python-version`, `projects`, `workflow-sync`, `zizmor` (when `zizmor: true`).
 - Logic: `scripts/python_pins.py` and `scripts/python_coverage_floor.py`, both inlined and compared byte-for-byte by the governance tests.
 - Migrating: bump the caller's `workflow-sync` hook `rev:` to the `hooks/vX.Y.Z` cut with this change (older revs reject `check` as an unknown job), replace the four caller jobs with `check`, remove them from `automerge.needs` and add `check`, swap the required checks (see below). Rule `ci-jobs` accepts either shape and rejects a mix.
 - `python-lint`, `python-typecheck`, `python-vuln` and `python-test` stay for callers that have not migrated.
@@ -231,6 +232,7 @@ Shared contract:
 | `uv lock --check` | `uv.lock` stale against `pyproject.toml` |
 | deptry | Findings in the frozen env |
 | `workflow-sync` | Findings, when `workflow-sync: true`. Needs `- id: workflow-sync` at `hooks/v1.4.0` or later (the Python profile) |
+| [hygiene hooks](#hygiene-hooks-in-ci) | Any id fails (matrix index 0 only) |
 | zizmor | Findings, when `zizmor: true` (matrix index 0 only). Inputs `zizmor-version` and `zizmor-sha256` as in `go-lint.yml` |
 
 - Drift checks read tracked files only and discover every uv project, template directories included. One annotation per mismatching file.
@@ -282,6 +284,7 @@ jobs:
 
 - Root `.workflow-sync-profile` holding `docs`. A root `go.mod` or a tracked `uv.lock`/`pyproject.toml` beside it fails with `profile`.
 - `.pre-commit-config.yaml`: `- id: workflow-sync` at `hooks/v1.8.0` or later; earlier tags report `profile`.
+- [hygiene hooks](#hygiene-hooks-in-ci): always on.
 - Start from `templates/docs/`; its `pre-commit-config.yaml` carries the hygiene hooks that rule `precommit-hygiene-hooks` requires.
 
 ### `flutter-lint.yml`
@@ -301,7 +304,8 @@ jobs:
 
 - Input `workflow-sync` (boolean, default `false`; rule `ci-lint-sync` requires `true`). Runs the `workflow-sync` hook as the last step, even after an earlier failure; needs `- id: workflow-sync` in `.pre-commit-config.yaml`.
 - Input `l10n-guard` (boolean, default `false`; rule `flutter-l10n-guard` requires `true`). Runs the `flutter-l10n-guard` hook over the repo after `workflow-sync`, even after an earlier failure, unless the Flutter SDK setup failed; needs `- id: flutter-l10n-guard` in `.pre-commit-config.yaml`. Rule: [docs/workflow-sync.md](docs/workflow-sync.md).
-- Inputs `zizmor`, `zizmor-version`, `zizmor-sha256`: as in `go-lint.yml`. The audit runs after `workflow-sync` and `l10n-guard`.
+- [hygiene hooks](#hygiene-hooks-in-ci): always on, after `workflow-sync`.
+- Inputs `zizmor`, `zizmor-version`, `zizmor-sha256`: as in `go-lint.yml`. The audit runs after `workflow-sync`, the hygiene hooks and `l10n-guard`.
 - `.flutter-version`: one plain `X.Y.Z` (a leading `v` is dropped). Missing, empty or malformed fails the run; there is no `latest` fallback. The file must equal the fleet pin (rule `flutter-version`). `subosito/flutter-action` cannot read this file itself, so a resolve step passes the value as `flutter-version`.
 - Steps: `flutter pub get --enforce-lockfile` (a stale `pubspec.lock` fails), `dart format --set-exit-if-changed .`, `dart analyze --fatal-infos`. Format and analyze both report.
 - Start from `templates/flutter/`: `ci.yml`, `pre-commit-config.yaml` (the `flutter-l10n-guard` governance hook, the local `dart-format`, `dart-analyze` and `flutter-test` hooks that rule `precommit-dart-hooks` requires, and the hygiene hooks with the build_runner excludes that rule `precommit-hygiene-hooks` requires), `Makefile`, `dependabot.yml`.
@@ -451,7 +455,19 @@ repos:
       - id: flutter-l10n-guard   # Flutter repos
 ```
 
-Rule `precommit-governance-repo` requires this entry with an immutable rev and both `no-direct-commit-to-main` and `workflow-sync`. Rule `vuln-target` requires `go-vuln`/`py-vuln`/`flutter-vuln` iff the Makefile has a `vuln:` target. Rule `flutter-l10n-guard` requires `flutter-l10n-guard` in Flutter repos. Rule `precommit-hygiene-hooks` requires the generic `pre-commit-hooks` set in every profile; Go repos copy `templates/pre-commit-hygiene.yaml`, the other profiles take it from their `pre-commit-config.yaml` template.
+Rule `precommit-governance-repo` requires this entry with an immutable rev and both `no-direct-commit-to-main` and `workflow-sync`. Rule `vuln-target` requires `go-vuln`/`py-vuln`/`flutter-vuln` iff the Makefile has a `vuln:` target. Rule `flutter-l10n-guard` requires `flutter-l10n-guard` in Flutter repos. Rule `precommit-hygiene-hooks` requires the generic `pre-commit-hooks` set in every profile; Go repos copy `templates/pre-commit-hygiene.yaml`, the other profiles take it from their `pre-commit-config.yaml` template. The rule also requires `args` with `--enforce-all` and a `--maxkb=<n>` flag on `check-added-large-files`, and `--assume-in-merge` on `check-merge-conflict`: without them both hooks check nothing in CI. The templates carry them.
+
+### Hygiene hooks in CI
+
+`go-lint`, `python-lint`, `python-ci`, `docs-lint` and `flutter-lint` each run a `Check hygiene hooks` step, so bot commits and clones without `make setup` cannot bypass the hooks.
+
+- Runs `pre-commit run <id> --all-files` for each `precommit-hygiene-hooks` id, after `workflow-sync`.
+- Always on, no input; Python workflows run it once (matrix index 0). Skipped only when the checkout failed or the run was cancelled; runs even after an earlier lint failure and on docs-only PRs.
+- Fails once at the end and lists every failing id.
+- An id pre-commit cannot run at the pre-commit stage (`No hook with id`: not configured, or another stage) emits a `::warning` and is skipped, never a failure. Any other non-zero exit fails.
+- The id list is one `HYGIENE_HOOKS` env var per workflow; a test keeps it equal to the policy list and the `pre-commit` pin equal to the `workflow-sync` step's.
+- `check-added-large-files` and `check-merge-conflict` need the `args` the rule requires, else they pass vacuously.
+- `--assume-in-merge` flags any line that is exactly `=======`, including a Markdown or RST setext underline under a 7-character title. Use ATX `#` headings or a different underline length.
 
 ### `no-direct-commit-to-main`
 

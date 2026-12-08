@@ -122,6 +122,7 @@ jobs:
         project: ${{ fromJSON(inputs.projects) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: checkout
         with:
           persist-credentials: false
 
@@ -839,6 +840,33 @@ jobs:
         env:
           PRE_COMMIT_VERSION: 4.6.0
         run: pipx run --spec "pre-commit==${PRE_COMMIT_VERSION}" pre-commit run workflow-sync --all-files --color=never
+
+      # Runs on every PR, docs-only included, and even after an earlier lint step failed.
+      # Ids mirror HygieneHooks in internal/syncheck/policy.go; a Go test fails on drift.
+      - name: Check hygiene hooks
+        if: ${{ strategy.job-index == 0 && !cancelled() && steps.checkout.outcome == 'success' }}
+        env:
+          PRE_COMMIT_VERSION: 4.6.0
+          HYGIENE_HOOKS: check-added-large-files check-json check-merge-conflict check-yaml end-of-file-fixer trailing-whitespace
+        run: |
+          read -r -a hooks <<< "${HYGIENE_HOOKS}"
+          failed=()
+          for id in "${hooks[@]}"; do
+            rc=0
+            out="$(pipx run --spec "pre-commit==${PRE_COMMIT_VERSION}" pre-commit run "$id" --all-files --color=never 2>&1)" || rc=$?
+            printf '%s\n' "$out"
+            [ "$rc" -eq 0 ] && continue
+            # A moving major never turns a caller red: an id the caller does not configure is skipped.
+            if grep -q 'No hook with id' <<< "$out"; then
+              echo "::warning::hygiene hook ${id} not configured for the pre-commit stage; skipped"
+            else
+              failed+=("$id")
+            fi
+          done
+          if [ "${#failed[@]}" -gt 0 ]; then
+            echo "::error::hygiene hooks failed: ${failed[*]}"
+            exit 1
+          fi
 
       # Verified against the pinned digest, not a checksum file fetched from the
       # same release: zizmor publishes none, and a tampered release would ship a
