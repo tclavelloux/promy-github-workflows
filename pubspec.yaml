@@ -1,0 +1,17 @@
+name: promy_hooks
+description: Dart pre-commit hooks shipped by promy-github-workflows.
+publish_to: none
+version: 0.1.0
+
+environment:
+  sdk: ^3.14.0
+
+executables:
+  flutter-l10n-guard:
+
+dependencies:
+  analyzer: ^14.7.0
+
+dev_dependencies:
+  lints: ^6.0.0
+  test: ^1.25.0

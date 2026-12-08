@@ -42,3 +42,11 @@
   pass_filenames: false
   verbose: true
   stages: [pre-commit, manual]
+- id: flutter-l10n-guard
+  name: flutter-l10n-guard (hard-coded UI strings)
+  description: Fails on string literals in Text, SelectableText and text-bearing named arguments and parameter defaults (label, hintText, title, names ending in Text, Label or Title, ...). Skips generated files and `domain/` and `data/` layers. Mark a deliberate literal with `// l10n-ignore` (its line, the line above, or the closing line of its argument or enclosing element).
+  entry: flutter-l10n-guard
+  language: dart
+  files: ^lib/.*\.dart$
+  exclude: (\.g|\.freezed)\.dart$|^lib/l10n/generated/|/(domain|data)/
+  stages: [pre-commit, manual]

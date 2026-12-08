@@ -208,6 +208,40 @@ jobs:
           PYTHONDONTWRITEBYTECODE: "1"
         run: python3 -m unittest discover -s scripts/tests -v
 
+  # The Dart pre-commit hooks at the repo root (pubspec.yaml: flutter-l10n-guard).
+  # The Flutter SDK matches the fleet pin, so the hooks run on the Dart that
+  # flutter-lint gives fleet repos.
+  dart-hooks:
+    if: github.event.pull_request.draft == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Read the fleet Flutter pin
+        id: flutter
+        run: echo "version=$(tr -d '[:space:]' < internal/syncheck/testdata/pass-flutter/.flutter-version)" >> "$GITHUB_OUTPUT"
+
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        with:
+          channel: stable
+          flutter-version: ${{ steps.flutter.outputs.version }}
+          cache: true
+
+      - name: Install dependencies
+        run: dart pub get --enforce-lockfile
+
+      - name: Check formatting
+        run: dart format --set-exit-if-changed bin lib test
+
+      - name: Analyze
+        run: dart analyze --fatal-infos
+
+      - name: Test
+        run: dart test
+
   # govulncheck over this repo's own Go code (the workflow-sync binary every fleet
   # repo runs). The version comes from .govulncheck-version; the actionlint job
   # holds go-vuln.yml and go-vuln-fix.yml equal to it. No exemption list: a

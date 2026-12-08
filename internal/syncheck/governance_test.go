@@ -301,6 +301,53 @@ func TestPreCommitHooksFlutterVuln(t *testing.T) {
 	}
 }
 
+// pre-commit's dart language compiles bin/<executable>.dart from the root pubspec.yaml.
+func TestPreCommitHooksFlutterL10nGuard(t *testing.T) {
+	const rel = ".pre-commit-hooks.yaml"
+	var hook *yaml.Node
+	for _, h := range govYAML(t, rel).Content {
+		if scalar(val(h, "id")) == HookFlutterL10n {
+			hook = h
+		}
+	}
+	if hook == nil {
+		t.Fatalf("%s has no %q hook (policy.go HookFlutterL10n)", rel, HookFlutterL10n)
+	}
+	if got := scalar(val(hook, "language")); got != "dart" {
+		t.Errorf("%s %s language = %q, want dart", rel, HookFlutterL10n, got)
+	}
+	if st, ok := strSet(val(hook, "stages")); !ok || !sameSet(st, setOf("pre-commit", "manual")) {
+		t.Errorf("%s %s stages = %s, want {manual, pre-commit}", rel, HookFlutterL10n, fmtSet(st))
+	}
+	files, err := regexp.Compile(scalar(val(hook, "files")))
+	if err != nil {
+		t.Fatalf("%s %s files is not a regexp: %v", rel, HookFlutterL10n, err)
+	}
+	if !files.MatchString("lib/features/a/b.dart") || files.MatchString("test/a_test.dart") || files.MatchString("lib/a.txt") {
+		t.Errorf("%s %s files = %q must match lib/**.dart only", rel, HookFlutterL10n, scalar(val(hook, "files")))
+	}
+	exclude, err := regexp.Compile(scalar(val(hook, "exclude")))
+	if err != nil {
+		t.Fatalf("%s %s exclude is not a regexp: %v", rel, HookFlutterL10n, err)
+	}
+	for _, f := range []string{"lib/a.g.dart", "lib/a.freezed.dart", "lib/l10n/generated/app_localizations.dart", "lib/features/a/domain/x.dart", "lib/features/a/data/y.dart"} {
+		if !exclude.MatchString(f) {
+			t.Errorf("%s %s exclude = %q must skip %s", rel, HookFlutterL10n, scalar(val(hook, "exclude")), f)
+		}
+	}
+	// pre-commit compiles bin/<executable key>.dart, not the key's value.
+	if exclude.MatchString("lib/features/a/presentation/x.dart") || exclude.MatchString("lib/metadata/x.dart") {
+		t.Errorf("%s %s exclude = %q must not skip presentation code", rel, HookFlutterL10n, scalar(val(hook, "exclude")))
+	}
+	entry := scalar(val(hook, "entry"))
+	if k, _ := get(path(govYAML(t, "pubspec.yaml"), "executables"), entry); k == nil {
+		t.Fatalf("pubspec.yaml executables has no %q (the hook entry)", entry)
+	}
+	if _, err := os.Stat(filepath.Join("..", "..", "bin", entry+".dart")); err != nil {
+		t.Errorf("pubspec.yaml executable %q needs bin/%s.dart (pre-commit compiles it): %v", entry, entry, err)
+	}
+}
+
 // The Flutter template pins the governance hooks at an immutable tag.
 func TestTemplatesFlutterPins(t *testing.T) {
 	const rel = "templates/flutter/pre-commit-config.yaml"
