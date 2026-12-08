@@ -300,7 +300,7 @@ jobs:
 ```
 
 - Input `workflow-sync` (boolean, default `false`; rule `ci-lint-sync` requires `true`). Runs the `workflow-sync` hook as the last step, even after an earlier failure; needs `- id: workflow-sync` in `.pre-commit-config.yaml`.
-- Input `l10n-guard` (boolean, default `false`; rule `flutter-l10n-guard` requires `true`). Runs the `flutter-l10n-guard` hook over the repo after `workflow-sync`; needs `- id: flutter-l10n-guard` in `.pre-commit-config.yaml`. Rule: [docs/workflow-sync.md](docs/workflow-sync.md).
+- Input `l10n-guard` (boolean, default `false`; rule `flutter-l10n-guard` requires `true`). Runs the `flutter-l10n-guard` hook over the repo after `workflow-sync`, even after an earlier failure, unless the Flutter SDK setup failed; needs `- id: flutter-l10n-guard` in `.pre-commit-config.yaml`. Rule: [docs/workflow-sync.md](docs/workflow-sync.md).
 - Inputs `zizmor`, `zizmor-version`, `zizmor-sha256`: as in `go-lint.yml`. The audit runs after `workflow-sync` and `l10n-guard`.
 - `.flutter-version`: one plain `X.Y.Z` (a leading `v` is dropped). Missing, empty or malformed fails the run; there is no `latest` fallback. The file must equal the fleet pin (rule `flutter-version`). `subosito/flutter-action` cannot read this file itself, so a resolve step passes the value as `flutter-version`.
 - Steps: `flutter pub get --enforce-lockfile` (a stale `pubspec.lock` fails), `dart format --set-exit-if-changed .`, `dart analyze --fatal-infos`. Format and analyze both report.
@@ -438,7 +438,7 @@ Not reusable. Runs on Dependabot PRs that bump `vladopajic/go-test-coverage`. `p
 
 ## Pre-commit hooks
 
-`.pre-commit-hooks.yaml` declares the hooks; scripts live in `hooks/`. The repo is public: pre-commit clones it over anonymous HTTPS.
+`.pre-commit-hooks.yaml` declares the hooks; scripts live in `hooks/`, except `flutter-l10n-guard` (the root Dart package). The repo is public: pre-commit clones it over anonymous HTTPS.
 
 ```yaml
 repos:
@@ -448,9 +448,10 @@ repos:
       - id: no-direct-commit-to-main
       - id: go-vuln        # Go repos; Python repos use py-vuln, Flutter repos flutter-vuln
       - id: workflow-sync
+      - id: flutter-l10n-guard   # Flutter repos
 ```
 
-Rule `precommit-governance-repo` requires this entry with an immutable rev and both `no-direct-commit-to-main` and `workflow-sync`. Rule `vuln-target` requires `go-vuln`/`py-vuln`/`flutter-vuln` iff the Makefile has a `vuln:` target. Rule `precommit-hygiene-hooks` requires the generic `pre-commit-hooks` set in every profile; Go repos copy `templates/pre-commit-hygiene.yaml`, the other profiles take it from their `pre-commit-config.yaml` template.
+Rule `precommit-governance-repo` requires this entry with an immutable rev and both `no-direct-commit-to-main` and `workflow-sync`. Rule `vuln-target` requires `go-vuln`/`py-vuln`/`flutter-vuln` iff the Makefile has a `vuln:` target. Rule `flutter-l10n-guard` requires `flutter-l10n-guard` in Flutter repos. Rule `precommit-hygiene-hooks` requires the generic `pre-commit-hooks` set in every profile; Go repos copy `templates/pre-commit-hygiene.yaml`, the other profiles take it from their `pre-commit-config.yaml` template.
 
 ### `no-direct-commit-to-main`
 
@@ -524,4 +525,4 @@ Checks the repo's CI wiring (`ci.yml`, `pr-title.yml`, `release-please.yml`, `vu
 
 Every `uses:` here is pinned to a full commit SHA with a `# vX.Y.Z` comment. Dependabot `github-actions` (weekly) bumps the SHAs; `pub` (weekly) bumps the root Dart package's dependencies. Dependabot never moves the `<workflow>/vN` tags, which are cut by hand.
 
-<!-- readme-updated-at: 59f5fd1 -->
+<!-- readme-updated-at: 7307f63 -->
