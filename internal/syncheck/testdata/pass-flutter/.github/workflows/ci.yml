@@ -29,6 +29,7 @@ jobs:
     uses: tclavelloux/promy-github-workflows/.github/workflows/flutter-lint.yml@flutter-lint/v1
     with:
       workflow-sync: true
+      l10n-guard: true
 
   vuln:
     if: github.event.pull_request.draft == false

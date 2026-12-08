@@ -162,6 +162,7 @@ const (
 	HookGoVuln        = "go-vuln"
 	HookPyVuln        = "py-vuln"
 	HookFlutterVuln   = "flutter-vuln"
+	HookFlutterL10n   = "flutter-l10n-guard"
 	HookCheckCoverage = "check-coverage"
 	HookConventional  = "conventional-pre-commit"
 

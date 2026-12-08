@@ -154,7 +154,12 @@ func TestFlutterDrift(t *testing.T) {
 		{name: "typecheck job is unknown", do: extra("typecheck"), rules: []string{"ci-jobs"}, msg: `unknown job "typecheck"`},
 		{name: "lint calls go-lint", edits: []edit{ed(ciRel, "flutter-lint.yml@flutter-lint/v1", "go-lint.yml@go-lint/v1")}, rules: []string{"ci-job-ref"}, msg: "flutter-lint.yml@flutter-lint/v1"},
 		{name: "test at a wrong major", edits: []edit{ed(ciRel, "flutter-test/v1", "flutter-test/v2")}, rules: []string{"governance-ref"}, msg: "flutter-test"},
-		{name: "lint without workflow-sync", edits: []edit{ed(ciRel, lintSyncBlock, "")}, rules: []string{"ci-lint-sync"}, msg: "(absent)"},
+		{name: "lint without workflow-sync", edits: []edit{ed(ciRel, "      workflow-sync: true\n", "")}, rules: []string{"ci-lint-sync"}, msg: "(absent)"},
+		// flutter-l10n-guard
+		{name: "lint without l10n-guard", edits: []edit{ed(ciRel, "      l10n-guard: true\n", "")}, rules: []string{"flutter-l10n-guard"}, msg: "with.l10n-guard = (absent)"},
+		{name: "lint l10n-guard string", edits: []edit{ed(ciRel, "l10n-guard: true", `l10n-guard: "true"`)}, rules: []string{"flutter-l10n-guard"}, msg: "boolean true"},
+		{name: "lint l10n-guard false", edits: []edit{ed(ciRel, "l10n-guard: true", "l10n-guard: false")}, rules: []string{"flutter-l10n-guard"}, msg: "with.l10n-guard"},
+		{name: "governance entry without the guard hook", edits: []edit{ed(pcRel, "      - id: flutter-l10n-guard\n", "")}, rules: []string{"flutter-l10n-guard"}, msg: `no hook "flutter-l10n-guard"`},
 		{name: "lint has permissions", edits: []edit{ed(ciRel, "  lint:\n", "  lint:\n    permissions:\n      contents: read\n")}, rules: []string{"ci-job-permissions"}, msg: `job "lint"`},
 		// precommit-dart-hooks
 		{name: "dart-format hook missing", edits: []edit{ed(pcRel, dartFormatHook, "")}, rules: []string{"precommit-dart-hooks"}, msg: `no ` + "`repo: local`" + ` hook "dart-format"`},
