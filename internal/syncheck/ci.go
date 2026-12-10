@@ -297,33 +297,13 @@ func (c *checker) ciJobPermissions(byName map[string]ciJob) {
 	if j, ok := byName["gitleaks"]; ok {
 		k, n := get(j.node, "permissions")
 		c.wantPerms(ciFile, line(k, j.line()), ruleCIJobPerms, `job "gitleaks"`, n, PermsGitleaks)
-		c.gitleaksSteps(j)
-	}
-}
-
-func (c *checker) gitleaksSteps(j ciJob) {
-	steps := val(j.node, "steps")
-	var hasAction, hasCheckout bool
-	if isSeq(steps) {
-		for _, s := range steps.Content {
-			s = deref(s)
-			u := strings.ToLower(scalar(val(s, "uses")))
-			switch {
-			case strings.HasPrefix(u, "gitleaks/gitleaks-action@"):
-				hasAction = true
-			case strings.HasPrefix(u, "actions/checkout@"):
-				hasCheckout = true
-				if f := path(s, "with", "fetch-depth"); scalar(f) != "0" {
-					c.add(ciFile, line(f, val(s, "uses").Line), ruleCIJobPerms, `job "gitleaks" checkout fetch-depth = %q; want 0 (the scan needs full history)`, scalar(f))
-				}
+		if k, n := get(j.node, "secrets"); k != nil {
+			got := scalar(n)
+			if got == "" {
+				got = "(mapping)"
 			}
+			c.add(ciFile, k.Line, ruleCIJobPerms, `job "gitleaks" secrets = %s; want no secrets: key (gitleaks.yml reads only GITHUB_TOKEN, which a called workflow always gets)`, got)
 		}
-	}
-	if !hasAction {
-		c.add(ciFile, j.line(), ruleCIJobPerms, `job "gitleaks" has no step using gitleaks/gitleaks-action`)
-	}
-	if !hasCheckout {
-		c.add(ciFile, j.line(), ruleCIJobPerms, `job "gitleaks" has no actions/checkout step with fetch-depth: 0`)
 	}
 }
 

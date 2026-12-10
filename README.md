@@ -39,6 +39,7 @@ All are called at job level and grant `contents: read` unless stated. Never path
 | [`flutter-lint.yml`](#flutter-lintyml) | `dart format`, `dart analyze --fatal-infos`, `workflow-sync` | Flutter |
 | [`flutter-vuln.yml`](#flutter-vulnyml) | osv-scanner over the root `pubspec.lock` | Flutter |
 | [`flutter-test.yml`](#flutter-testyml) | `flutter test --coverage` with `lcov.info` upload | Flutter |
+| [`gitleaks.yml`](#gitleaksyml) | Secret scan of the PR's commits | All |
 | [`pr-title.yml`](#pr-titleyml) | Conventional Commits PR title | All |
 | [`release-please.yml`](#release-pleaseyml) | Release PR, tag, GitHub release | All |
 | [`dependabot-automerge.yml`](#dependabot-automergeyml) | Squash-merge green bot PRs | All |
@@ -339,6 +340,25 @@ vuln:
 - Config: root `osv-scanner.toml`, else none. Each ignore needs `id`, `reason`, `ignoreUntil` within 90 days (rule `osv-ignore-expiry`).
 - Inputs `osv-scanner-version`, `osv-scanner-sha256` and `args`. The binary is rejected unless its sha256 equals `osv-scanner-sha256`; the defaults equal `python-vuln.yml`'s.
 - Local twin: the `flutter-vuln` hook and `make vuln`.
+
+### `gitleaks.yml`
+
+Scans the PR's commit range with `gitleaks/gitleaks-action`. Check name `gitleaks / gitleaks`. No inputs, no secrets.
+
+```yaml
+gitleaks:
+  if: github.event.pull_request.draft == false
+  permissions:
+    contents: read
+    pull-requests: read
+  uses: tclavelloux/promy-github-workflows/.github/workflows/gitleaks.yml@gitleaks/v1
+```
+
+- Job-level `permissions:` is mandatory: the action reads the PR's commits, and the repo default token has `pull-requests: none`.
+- Checks out full history (`fetch-depth: 0`); pinned in the workflow, never in callers.
+- Rules: [docs/workflow-sync.md](docs/workflow-sync.md) (`ci-job-ref`, `ci-job-permissions`).
+- Moving an inline `gitleaks` job here renames the required check: [Roll out a policy change](docs/workflow-sync.md#roll-out-a-policy-change).
+- Local twin: the `gitleaks` pre-commit hook.
 
 ### `pr-title.yml`
 

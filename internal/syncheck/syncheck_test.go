@@ -43,6 +43,14 @@ const (
 	minimalWF     = "name: x\non: push\npermissions:\n  contents: read\njobs:\n  j:\n    runs-on: ubuntu-latest\n    timeout-minutes: 5\n    steps:\n"
 )
 
+// extraStepJob is an inline job (not a fleet job) carrying one step, to exercise
+// the inline-job rules ci.yml no longer reaches through the reusable gitleaks job.
+func extraStepJob(step string) func(t *testing.T, root string) {
+	return func(t *testing.T, root string) {
+		appendFile(t, root, ciRel, "\n  extra:\n    if: github.event.pull_request.draft == false\n    runs-on: ubuntu-latest\n    timeout-minutes: 5\n    steps:\n"+step)
+	}
+}
+
 func TestDrift(t *testing.T) {
 	cases := []struct {
 		name  string
@@ -61,8 +69,19 @@ func TestDrift(t *testing.T) {
 		{name: "coverage secrets inherit", edits: []edit{ed(ciRel, "go-coverage.yml@go-coverage/v2\n", "go-coverage.yml@go-coverage/v2\n    secrets: inherit\n")}, rules: []string{"ci-job-permissions"}, msg: `job "coverage" secrets = inherit`},
 		{name: "coverage secrets mapping", edits: []edit{ed(ciRel, "go-coverage.yml@go-coverage/v2\n", "go-coverage.yml@go-coverage/v2\n    secrets:\n      FOO: ${{ secrets.FOO }}\n")}, rules: []string{"ci-job-permissions"}, msg: `job "coverage" secrets = (mapping)`},
 		{name: "coverage needs", edits: []edit{ed(ciRel, "    needs: test\n", "")}, rules: []string{"ci-job-permissions"}, msg: "needs"},
-		{name: "gitleaks no permissions", edits: []edit{ed(ciRel, "    permissions:\n      contents: read\n      pull-requests: read\n    steps:", "    steps:")}, rules: []string{"ci-job-permissions"}, msg: `job "gitleaks" permissions = (absent)`},
-		{name: "gitleaks fetch-depth", edits: []edit{ed(ciRel, "          fetch-depth: 0\n", "")}, rules: []string{"ci-job-permissions"}, msg: "fetch-depth"},
+		{name: "gitleaks no permissions", edits: []edit{ed(ciRel, "    permissions:\n      contents: read\n      pull-requests: read\n    uses: tclavelloux/promy-github-workflows/.github/workflows/gitleaks.yml", "    uses: tclavelloux/promy-github-workflows/.github/workflows/gitleaks.yml")}, rules: []string{"ci-job-permissions"}, msg: `job "gitleaks" permissions = (absent)`},
+		{name: "gitleaks pull-requests write", edits: []edit{ed(ciRel, "      pull-requests: read\n    uses: tclavelloux/promy-github-workflows/.github/workflows/gitleaks.yml", "      pull-requests: write\n    uses: tclavelloux/promy-github-workflows/.github/workflows/gitleaks.yml")}, rules: []string{"ci-job-permissions"}, msg: "want exactly {contents: read, pull-requests: read}"},
+		{name: "gitleaks secrets inherit", edits: []edit{ed(ciRel, "gitleaks.yml@gitleaks/v1\n", "gitleaks.yml@gitleaks/v1\n    secrets: inherit\n")}, rules: []string{"ci-job-permissions"}, msg: `job "gitleaks" secrets = inherit`},
+		{name: "gitleaks secrets mapping", edits: []edit{ed(ciRel, "gitleaks.yml@gitleaks/v1\n", "gitleaks.yml@gitleaks/v1\n    secrets:\n      FOO: ${{ secrets.FOO }}\n")}, rules: []string{"ci-job-permissions"}, msg: `job "gitleaks" secrets = (mapping)`},
+		{name: "gitleaks inline job", do: func(t *testing.T, r string) {
+			s := readFile(t, r, ciRel)
+			writeFile(t, r, ciRel, s[:strings.Index(s, "  gitleaks:")]+"  gitleaks:\n    if: github.event.pull_request.draft == false\n    runs-on: ubuntu-latest\n    timeout-minutes: 5\n    permissions:\n      contents: read\n      pull-requests: read\n    steps:\n      - run: echo hi\n")
+		}, rules: []string{"ci-job-ref"}, msg: `job "gitleaks" has no uses:; want tclavelloux/promy-github-workflows/.github/workflows/gitleaks.yml@gitleaks/v1`},
+		{name: "gitleaks wrong workflow", edits: []edit{ed(ciRel, "gitleaks.yml@gitleaks/v1", "go-lint.yml@go-lint/v1")}, rules: []string{"ci-job-ref"}, msg: `job "gitleaks" uses`},
+		{name: "gitleaks bare v1", edits: []edit{ed(ciRel, "gitleaks.yml@gitleaks/v1", "gitleaks.yml@v1")}, rules: []string{"governance-ref"}, msg: `want "gitleaks/v1"`},
+		{name: "gitleaks frozen ref", edits: []edit{ed(ciRel, "gitleaks/v1\n", "gitleaks/v1.0.0\n")}, rules: []string{"governance-ref"}, msg: "moving major"},
+		{name: "gitleaks wrong major", edits: []edit{ed(ciRel, "gitleaks/v1\n", "gitleaks/v2\n")}, rules: []string{"governance-ref"}, msg: `want "gitleaks/v1"`},
+		{name: "gitleaks missing draft skip", edits: []edit{ed(ciRel, "  gitleaks:\n    if: github.event.pull_request.draft == false\n", "  gitleaks:\n")}, rules: []string{"ci-draft-skip"}, msg: `job "gitleaks"`},
 		{name: "lint has permissions", edits: []edit{ed(ciRel, "  lint:\n", "  lint:\n    permissions:\n      contents: write\n")}, rules: []string{"ci-job-permissions"}, msg: `job "lint"`},
 		{name: "test job inline again", edits: []edit{ed(ciRel, "go-test.yml@go-test/v1", "go-lint.yml@go-lint/v1")}, rules: []string{"ci-job-ref"}, msg: `job "test" uses`},
 		{name: "lint bare v1", edits: []edit{ed(ciRel, "go-lint.yml@go-lint/v1", "go-lint.yml@v1")}, rules: []string{"governance-ref"}, msg: `want "go-lint/v1"`},
@@ -71,10 +90,10 @@ func TestDrift(t *testing.T) {
 		{name: "immutable governance tag", edits: []edit{ed(ciRel, "go-vuln/v1", "go-vuln/v1.2.0")}, rules: []string{"governance-ref"}, msg: "moving major"},
 		{name: "unknown governance workflow", edits: []edit{ed(ciRel, "go-vuln.yml@go-vuln/v1", "go-nope.yml@go-nope/v1")}, rules: []string{"governance-ref", "ci-job-ref"}, msg: "unknown governance workflow"},
 		{name: "job uses third-party workflow", edits: []edit{ed(ciRel, "tclavelloux/promy-github-workflows/.github/workflows/go-lint.yml@go-lint/v1", "acme/x/.github/workflows/l.yml@v1")}, rules: []string{"sha-pin", "ci-job-ref"}, msg: "40-char"},
-		{name: "checkout tag", edits: []edit{ed(ciRel, "actions/checkout@"+checkoutSHA, "actions/checkout@v4\n")}, rules: []string{"sha-pin"}, msg: `pinned to "v4"`},
-		{name: "sha without version comment", edits: []edit{ed(ciRel, checkoutSHA, "3d3c42e5aac5ba805825da76410c181273ba90b1\n")}, rules: []string{"sha-pin"}, msg: "no trailing"},
-		{name: "uppercase sha", edits: []edit{ed(ciRel, "3d3c42e5aac5ba805825da76410c181273ba90b1", "3D3C42E5AAC5BA805825DA76410C181273BA90B1")}, rules: []string{"sha-pin"}, msg: "lowercase"},
-		{name: "checkout persist-credentials", edits: []edit{ed(ciRel, checkoutSHA+"        with:\n          fetch-depth: 0\n          persist-credentials: false\n", checkoutSHA+"        with:\n          fetch-depth: 0\n          persist-credentials: true\n")}, rules: []string{"persist-credentials"}, msg: "persist-credentials: false"},
+		{name: "checkout tag", do: extraStepJob("      - uses: actions/checkout@v4\n        with:\n          persist-credentials: false\n"), rules: []string{"ci-jobs", "sha-pin"}, msg: `pinned to "v4"`},
+		{name: "sha without version comment", do: extraStepJob("      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1\n        with:\n          persist-credentials: false\n"), rules: []string{"ci-jobs", "sha-pin"}, msg: "no trailing"},
+		{name: "uppercase sha", do: extraStepJob("      - uses: actions/checkout@3D3C42E5AAC5BA805825DA76410C181273BA90B1 # v7.0.1\n        with:\n          persist-credentials: false\n"), rules: []string{"ci-jobs", "sha-pin"}, msg: "lowercase"},
+		{name: "checkout persist-credentials", do: extraStepJob("      - uses: actions/checkout@" + checkoutSHA + "        with:\n          persist-credentials: true\n"), rules: []string{"ci-jobs", "persist-credentials"}, msg: "persist-credentials: false"},
 		{name: "workflow without permissions", do: func(t *testing.T, r string) {
 			writeFile(t, r, ".github/workflows/x.yml", strings.Replace(minimalWF, "permissions:\n  contents: read\n", "", 1)+"      - run: echo hi\n")
 		}, rules: []string{"workflow-permissions"}, msg: "no top-level permissions"},
@@ -98,7 +117,9 @@ func TestDrift(t *testing.T) {
 			writeFile(t, r, ciRel, s[:strings.Index(s, "  gitleaks:")])
 		}, rules: []string{"ci-jobs"}, msg: `required job "gitleaks"`},
 		{name: "ci.yml missing", do: func(t *testing.T, r string) { _ = os.Remove(filepath.Join(r, ciRel)) }, rules: []string{"ci-jobs"}, msg: "file missing"},
-		{name: "gitleaks without timeout", edits: []edit{ed(ciRel, "    timeout-minutes: 5\n", "")}, rules: []string{"ci-timeout"}, msg: `job "gitleaks"`},
+		{name: "inline job without timeout", do: func(t *testing.T, r string) {
+			appendFile(t, r, ciRel, "\n  extra:\n    if: github.event.pull_request.draft == false\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo hi\n")
+		}, rules: []string{"ci-jobs", "ci-timeout"}, msg: `job "extra"`},
 		{name: "automerge not last", base: "pass-rollout", do: func(t *testing.T, r string) {
 			s := readFile(t, r, ciRel)
 			i := strings.Index(s, "  # List EVERY")

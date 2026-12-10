@@ -210,8 +210,8 @@ func TestFlutterDrift(t *testing.T) {
 		{name: "github-actions entry dropped", edits: []edit{ed(depRel, "package-ecosystem: github-actions", "package-ecosystem: npm")}, rules: []string{"dependabot"}, msg: `"github-actions"`},
 		{name: "dependabot.yml missing", do: rm(depRel), rules: []string{"dependabot"}, msg: "templates/flutter/dependabot.yml"},
 		{name: "pr-title on pull_request_target", edits: []edit{ed(prRel, "  pull_request:", "  pull_request_target:")}, rules: []string{"dangerous-trigger", "pr-title"}, msg: "pull_request_target"},
-		{name: "mutable flutter-action in ci.yml", do: func(t *testing.T, r string) {
-			replace(t, r, ciRel, "      - name: Run gitleaks\n", "      - uses: subosito/flutter-action@v2\n      - name: Run gitleaks\n")
+		{name: "mutable flutter-action in a workflow", do: func(t *testing.T, r string) {
+			writeFile(t, r, ".github/workflows/x.yml", minimalWF+"      - uses: subosito/flutter-action@v2\n")
 		}, rules: []string{"sha-pin"}, msg: "subosito/flutter-action@v2"},
 		{name: "release-please.yml missing", do: rm(rpRel), rules: []string{"release-please"}, msg: "file missing"},
 		{name: "go-only rules stay silent", do: func(t *testing.T, r string) {

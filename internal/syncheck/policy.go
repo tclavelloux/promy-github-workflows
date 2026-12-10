@@ -54,6 +54,7 @@ var WorkflowMajors = map[string]int{
 	"pr-title":             1,
 	"dependabot-automerge": 1,
 	"go-vuln-fix":          1,
+	"gitleaks":             1,
 	"python-ci":            1,
 	"python-lint":          1,
 	"python-typecheck":     1,
@@ -82,6 +83,7 @@ var (
 	CIReusableJobs = map[string]string{
 		"lint": "go-lint", "vuln": "go-vuln", "docker": "go-docker",
 		"test": "go-test", "coverage": "go-coverage", "automerge": "dependabot-automerge",
+		"gitleaks": "gitleaks",
 	}
 	// CINoPermissionJobs must not carry a permissions: key (top-level read applies).
 	CINoPermissionJobs = []string{"lint", "vuln", "docker", "test"}
@@ -99,6 +101,7 @@ var (
 	PyCIReusableJobs = map[string]string{
 		"check": "python-ci", "lint": "python-lint", "typecheck": "python-typecheck", "vuln": "python-vuln",
 		"test": "python-test", "docker": "python-docker", "automerge": "dependabot-automerge",
+		"gitleaks": "gitleaks",
 	}
 	PyCINoPermissionJobs = []string{"check", "lint", "typecheck", "vuln", "test", "docker"}
 	// PyCIAllProjectJobs must list every uv project in with.projects; docker
@@ -111,7 +114,7 @@ var (
 var (
 	DocsCIRequiredJobs  = []string{"lint", "gitleaks"}
 	DocsCIForbiddenJobs = []string{"test", "coverage", "vuln", "docker", "typecheck"}
-	DocsCIReusableJobs  = map[string]string{"lint": "docs-lint", "automerge": "dependabot-automerge"}
+	DocsCIReusableJobs  = map[string]string{"lint": "docs-lint", "automerge": "dependabot-automerge", "gitleaks": "gitleaks"}
 	DocsCINoPermJobs    = []string{"lint"}
 )
 
@@ -120,7 +123,7 @@ var (
 var (
 	FlutterCIRequiredJobs = []string{"lint", "vuln", "test", "gitleaks"}
 	FlutterCIOptionalJobs = []string{"automerge"}
-	FlutterCIReusableJobs = map[string]string{"lint": "flutter-lint", "vuln": "flutter-vuln", "test": "flutter-test", "automerge": "dependabot-automerge"}
+	FlutterCIReusableJobs = map[string]string{"lint": "flutter-lint", "vuln": "flutter-vuln", "test": "flutter-test", "automerge": "dependabot-automerge", "gitleaks": "gitleaks"}
 	FlutterCINoPermJobs   = []string{"lint", "vuln", "test"}
 )
 
