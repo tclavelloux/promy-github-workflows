@@ -39,21 +39,7 @@ jobs:
 
   gitleaks:
     if: github.event.pull_request.draft == false
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    # gitleaks-action@v2 reads GET /repos/{repo}/pulls/{n}/commits to scope the
-    # scan to the PR's commit range, so it needs pull-requests: read. It posts
-    # nothing, so read is enough -- write is not.
     permissions:
       contents: read
       pull-requests: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-
-      - name: Run gitleaks
-        uses: gitleaks/gitleaks-action@ff98106e4c7b2bc287b24eaf42907196329070c7 # v2.3.9
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    uses: tclavelloux/promy-github-workflows/.github/workflows/gitleaks.yml@gitleaks/v1
