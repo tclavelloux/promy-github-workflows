@@ -68,6 +68,9 @@ for repo in "${REPOS[@]}"; do
   check "$repo" allow_merge_commit false "repos/$repo" .allow_merge_commit
   check "$repo" allow_rebase_merge false "repos/$repo" .allow_rebase_merge
 
+  # Auto-merge lets `gh pr merge --auto` queue until required checks pass.
+  check "$repo" allow_auto_merge true "repos/$repo" .allow_auto_merge
+
   # Merged PR branches are deleted by GitHub, so origin and local worktrees do
   # not accumulate stale heads.
   check "$repo" delete_branch_on_merge true "repos/$repo" .delete_branch_on_merge
@@ -87,6 +90,21 @@ for repo in "${REPOS[@]}"; do
   fi
 
   check "$repo" automated_security_fixes true "repos/$repo/automated-security-fixes" .enabled
+
+  # No bypass actors: no merge, admin included, skips required checks.
+  # A missing ruleset is a FAIL; a gh failure exits 2.
+  if ! rs_id="$("$GH" api "repos/$repo/rulesets" --jq '.[] | select(.name == "protect-main") | .id' 2>&1)"; then
+    echo "check-repo-settings: gh api repos/$repo/rulesets failed: $rs_id" >&2
+    exit 2
+  fi
+  if [ -z "$rs_id" ]; then
+    echo "FAIL $repo protect-main ruleset (missing)"
+    failed=1
+  else
+    check "$repo" protect-main_bypass_actors 0 "repos/$repo/rulesets/$rs_id" '.bypass_actors | length'
+    # A ruleset left disabled (e.g. an interrupted emergency merge) enforces nothing.
+    check "$repo" protect-main_enforcement active "repos/$repo/rulesets/$rs_id" .enforcement
+  fi
 done
 
 exit "$failed"

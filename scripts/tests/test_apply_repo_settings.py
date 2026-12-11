@@ -19,8 +19,12 @@ case "$*" in
 esac
 case "$*" in
   "api repos/tclavelloux/promy-ref/rulesets --jq"*) echo "${FAKE_REF_RULESET-}" ; exit 0 ;;
-  "api repos/tclavelloux/promy-new/rulesets --jq"*) echo "${FAKE_OWN_RULESET-}" ; exit 0 ;;
-  "api repos/tclavelloux/promy-ref/rulesets/"*) echo '{"name":"protect-main","rules":[]}' ; exit 0 ;;
+  "api repos/tclavelloux/promy-new/rulesets --jq"*)
+    # After a POST the ruleset exists, so the read-back of check-repo-settings.sh finds it.
+    if grep -q "X POST" "$FAKE_CALLS"; then echo 9; else echo "${FAKE_OWN_RULESET-}"; fi ; exit 0 ;;
+  "api repos/tclavelloux/promy-new/rulesets/"*)
+    if [ "${@: -1}" = .enforcement ]; then echo active; else echo 0; fi ; exit 0 ;;
+  "api repos/tclavelloux/promy-ref/rulesets/"*) printf '%s' '{"name":"protect-main","enforcement":"disabled","rules":[],"bypass_actors":[{"actor_id":5,"actor_type":"RepositoryRole","bypass_mode":"always"}]}' | jq -c "${@: -1}" ; exit 0 ;;
   "api -X "*) exit 0 ;;
   "secret set"*) exit 0 ;;
 esac
@@ -35,7 +39,7 @@ case "$endpoint" in
   */automated-security-fixes) echo true ;;
   *)
     case "$4" in
-      .allow_squash_merge|.delete_branch_on_merge) echo true ;;
+      .allow_squash_merge|.delete_branch_on_merge|.allow_auto_merge) echo true ;;
       *) echo false ;;
     esac ;;
 esac
@@ -88,7 +92,15 @@ class ApplyRepoSettings(unittest.TestCase):
         code, _, _, seen = run()
         self.assertEqual(code, 0)
         self.assertIn(f"ARGS api -X POST repos/{NEW}/rulesets --silent --input -", seen)
-        self.assertIn('STDIN {"name":"protect-main","rules":[]}', seen)
+        self.assertIn('"rules":[],"bypass_actors":[]}', seen)
+        self.assertNotIn("RepositoryRole", seen)
+        self.assertIn('"enforcement":"active"', seen)
+        self.assertNotIn('"enforcement":"disabled"', seen)
+
+    def test_auto_merge_enabled_in_patch(self):
+        code, _, _, seen = run()
+        self.assertEqual(code, 0)
+        self.assertIn('"allow_auto_merge": true', seen)
 
     def test_ruleset_updated_when_present(self):
         code, _, _, seen = run(extra_env={"FAKE_OWN_RULESET": "42"})

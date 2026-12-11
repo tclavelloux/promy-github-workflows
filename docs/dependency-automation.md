@@ -1,7 +1,7 @@
 # Dependency and vulnerability automation
 
 - No PAT, by choice. Everything runs on `GITHUB_TOKEN`, except vuln-fix and release PRs, the automerge rebase request and the `GoTestCoverageVersion` sync commit (`coverage-pin-sync.yml`): the fleet GitHub App (`promy-fleet-bot`) opens, commits to or comments on them so CI runs.
-- Ruleset `protect-main` on every repo: PR required, squash only, required checks (including `lint / lint`, which carries `workflow-sync`), Admin-only bypass.
+- Ruleset `protect-main` on every repo: PR required, squash only, required checks (including `lint / lint`, which carries `workflow-sync`), no bypass actors. Emergency merges go through [`scripts/emergency-merge.sh`](../scripts/emergency-merge.sh).
 
 ## Pieces
 
@@ -42,7 +42,7 @@ Under a strict ruleset a sibling PR merged first leaves the next one behind; Git
 - Without the App secrets (in the Dependabot store): notice only (`comment @dependabot rebase by hand`). A `GITHUB_TOKEN` comment is not used: it is not honoured.
 - Fleet-bot PRs: notice only. Nothing rebases a `fix/vuln-*` branch, and `gh pr update-branch` by a human adds a commit the gate refuses: a human merges it.
 - Dependabot's rebase push starts CI, which re-enters the job; the loop ends when the PR merges or a check fails.
-- Rejected: `gh pr merge --auto` (`allow_auto_merge: false` fleet-wide); `update-branch` with `GITHUB_TOKEN` (its push starts no CI, the PR sticks).
+- The gate does not use `gh pr merge --auto`; `allow_auto_merge` is on fleet-wide, so a human may. Rejected: `update-branch` with `GITHUB_TOKEN` (its push starts no CI, the PR sticks).
 - Step summary row `Rebase request`: `acknowledged`, `unacknowledged`, `comment-failed`, `no-app`, `not-applicable`.
 
 ## Excluded dependencies
@@ -86,7 +86,7 @@ Shared by `go-vuln-fix` and `python-vuln-fix`:
 - Dedupe: branch `fix/vuln-<hash>` (Go) or `fix/py-vuln-<hash>` (Python), 12 hex of sha256 over the sorted advisory IDs (Python: project/ID pairs). An open PR on that branch skips the run. A closed-unmerged PR on it means rejected: never retried. A new advisory changes the hash and opens a fresh PR.
 - A new PR closes older open bot PRs of the same prefix (by `github-actions[bot]` or the App) as superseded; the scan starts from current `main`, so it is a superset.
 - The commit goes through GraphQL `createCommitOnBranch`: GitHub-signed, no credentials on disk.
-- App token: with `APP_CLIENT_ID` and `APP_PRIVATE_KEY`, `actions/create-github-app-token` mints a token scoped to the calling repo (`contents` + `pull-requests` write); the App authors the PR and commit, so CI runs. A failed mint fails the run. Without the secrets, `GITHUB_TOKEN` opens the PR, CI does not run, and the PR body says so: close and reopen it before merging, or merge with `gh pr merge --admin`.
+- App token: with `APP_CLIENT_ID` and `APP_PRIVATE_KEY`, `actions/create-github-app-token` mints a token scoped to the calling repo (`contents` + `pull-requests` write); the App authors the PR and commit, so CI runs. A failed mint fails the run. Without the secrets, `GITHUB_TOKEN` opens the PR, CI does not run, and the PR body says so: close and reopen it before merging, or use [`scripts/emergency-merge.sh`](../scripts/emergency-merge.sh).
 - Rolling issue and its comments always use `GITHUB_TOKEN`.
 - Never merges itself; the caller's automerge job merges an App-opened PR under the [gate](#automerge-gate).
 - Runs weekly (Thursday). Dependabot sweeps Monday, and the hooks plus each PR's `vuln` job already surface advisories.
@@ -157,7 +157,7 @@ Shared by `go-vuln-fix` and `python-vuln-fix`:
 ## Limitations
 
 - `GITHUB_TOKEN`-created PRs and merges start no workflows.
-- Release-please, `[skip ci]` and vuln-fix PRs opened without the App report no checks and need `gh pr merge --admin`.
+- Release-please, `[skip ci]` and vuln-fix PRs opened without the App report no checks and cannot merge under `protect-main`: close and reopen the PR so CI runs, or use [`scripts/emergency-merge.sh`](../scripts/emergency-merge.sh).
 - Dependabot's docs do not say whether it honours a command authored by a GitHub App; the +1-reaction poll reports it per run.
 - `automerge` is not a required check; `protect-main` enforces the required checks in addition to the gate's own verification.
 - A `workflow_dispatch` trigger is not a no-PAT workaround: with no PR payload, `github.event.pull_request.draft == false` skips every job, and coverage's PR comment breaks.

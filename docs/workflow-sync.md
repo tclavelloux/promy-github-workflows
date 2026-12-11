@@ -8,7 +8,8 @@
 | CI | `Check fleet governance (workflow-sync)`, last step of the `lint` job of `go-lint.yml`, `python-lint.yml`, `python-ci.yml` (matrix index 0 only) or `flutter-lint.yml`; the only step of `docs-lint.yml` | Go/Python/Flutter caller sets `with: workflow-sync: true` on its `lint` job (Python `check` job when it uses `python-ci.yml`); docs caller's `lint` job calls `docs-lint.yml` (no input) |
 | CI | `Audit workflows (zizmor)`, last step of the `lint` job of `go-lint.yml`, `python-lint.yml`, `python-ci.yml` (matrix index 0 only), `flutter-lint.yml` and `docs-lint.yml`, after `Install zizmor` | Caller sets `with: zizmor: true` on that job; opt-in, no rule requires it. `.github/zizmor.yml` is auto-discovered |
 | By hand | `scripts/check-repo-settings.sh` | `GH_TOKEN= scripts/check-repo-settings.sh [owner/repo ...]` |
-| By hand | `scripts/apply-repo-settings.sh`: applies what `check-repo-settings.sh` checks, the `protect-main` ruleset copied from a reference repo, and the `promy-fleet-bot` secrets; then runs the check | `GH_TOKEN= APP_CLIENT_ID=… APP_PRIVATE_KEY_FILE=<pem> scripts/apply-repo-settings.sh <owner/repo> [reference owner/repo]`, once per new repo |
+| By hand | `scripts/apply-repo-settings.sh`: applies what `check-repo-settings.sh` checks, auto-merge allowed, the `protect-main` ruleset copied from a reference repo with its bypass actors emptied, and the `promy-fleet-bot` secrets; then runs the check | `GH_TOKEN= APP_CLIENT_ID=… APP_PRIVATE_KEY_FILE=<pem> scripts/apply-repo-settings.sh <owner/repo> [reference owner/repo]`, once per new repo |
+| By hand | `scripts/emergency-merge.sh`: refuses while another PR has auto-merge queued, comments the reason on the PR, grants a temporary pull-request-only Admin bypass, squash-merges pinned to the head commit, revokes the bypass and verifies the ruleset | `GH_TOKEN= scripts/emergency-merge.sh <owner/repo> <pr-number> <reason>` |
 | Governance repo CI | `workflow-sync` job in `ci.yml`: gofmt, `go vet`, `go test`; `vuln` (`go-vuln.yml` via local ref) and `gitleaks` (`gitleaks.yml` via local ref) jobs | Every PR here |
 
 - Local hook and CI step run the same code at the same immutable `rev:` of the caller's `.pre-commit-config.yaml`. Policy and checker ship together.
@@ -201,7 +202,7 @@ uses: actions/checkout@v4 # sync-exempt: sha-pin vendored fork, tracked in #123
 
 ## Limits
 
-- Blocks a human merge only through the `protect-main` ruleset, which requires `lint / lint` (it carries `workflow-sync`) on every Go service and library repo and `workflow-sync` on this repo. The Admin role bypasses it, and a `[skip ci]` PR reports no checks, so an admin can merge past a red or missing check.
+- Blocks a human merge only through the `protect-main` ruleset, which requires `lint / lint` (it carries `workflow-sync`) on every Go service and library repo and `workflow-sync` on this repo. It has no bypass actors: a red or missing required check blocks every merge, and a `[skip ci]` PR reports no checks, so it cannot merge. Emergencies: [`scripts/emergency-merge.sh`](../scripts/emergency-merge.sh).
 - Cannot stop `SKIP=workflow-sync` or `--no-verify` locally. CI still runs the step when the caller wired `workflow-sync: true`.
 - Cannot stop a caller pinning an old `rev:`. The old policy passes; visible in review only. The `ci-lint-sync` and `precommit-governance-repo` rules need the caller to be on a rev that has them.
 - Cannot stop a caller dropping `with: workflow-sync: true`: `ci-lint-sync` catches it only when the local hook runs.
@@ -210,6 +211,8 @@ uses: actions/checkout@v4 # sync-exempt: sha-pin vendored fork, tracked in #123
   - Actions default permissions `read`; Actions may NOT create or approve PRs (`can_approve_pull_request_reviews` is `false`). The App opens every fleet bot PR and `dependabot-automerge` only merges, which the setting does not gate.
   - Squash merge on, merge commit off, rebase off. The PR title is the commit release-please parses.
   - Delete head branches on merge on (`delete_branch_on_merge`), so merged PR branches do not pile up on `origin`.
+  - Auto-merge allowed (`allow_auto_merge`), so `gh pr merge --auto` queues until required checks pass.
+  - A `protect-main` ruleset exists, `active`, with zero bypass actors; a missing or disabled ruleset fails.
   - Vulnerability alerts enabled; automated security fixes enabled.
 - Output: `ok|FAIL <repo> <check> (got <value>)`. Exit 1 on any FAIL, 2 when `gh` errors or the discovered list is empty. `GH=<path>` swaps the binary for tests.
 

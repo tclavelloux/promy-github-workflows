@@ -25,9 +25,16 @@ case "$endpoint" in
     esac ;;
   */vulnerability-alerts) exit 0 ;;
   */automated-security-fixes) echo true ;;
+  */rulesets) echo "${FAKE_RULESET-7}" ;;
+  */rulesets/*)
+    case "$4" in
+      .enforcement) echo "${FAKE_ENFORCEMENT:-active}" ;;
+      *) echo "${FAKE_BYPASS:-0}" ;;
+    esac ;;
   *)
     case "$4" in
       .allow_squash_merge) echo true ;;
+      .allow_auto_merge) echo "${FAKE_AUTO_MERGE:-true}" ;;
       .delete_branch_on_merge) echo "${FAKE_DELETE_BRANCH:-true}" ;;
       *) echo false ;;
     esac ;;
@@ -88,6 +95,43 @@ class CheckRepoSettings(unittest.TestCase):
         self.assertIn(
             "FAIL tclavelloux/promy-x delete_branch_on_merge (got false, want true)", out
         )
+
+    def test_auto_merge_and_empty_bypass_ok(self):
+        code, out, _, _ = run(args=["tclavelloux/promy-x"])
+        self.assertEqual(code, 0)
+        self.assertIn("ok   tclavelloux/promy-x allow_auto_merge (got true)", out)
+        self.assertIn("ok   tclavelloux/promy-x protect-main_bypass_actors (got 0)", out)
+
+    def test_auto_merge_off_fails(self):
+        code, out, _, _ = run(args=["tclavelloux/promy-x"], extra_env={"FAKE_AUTO_MERGE": "false"})
+        self.assertEqual(code, 1)
+        self.assertIn("FAIL tclavelloux/promy-x allow_auto_merge (got false, want true)", out)
+
+    def test_bypass_actor_fails(self):
+        code, out, _, _ = run(args=["tclavelloux/promy-x"], extra_env={"FAKE_BYPASS": "1"})
+        self.assertEqual(code, 1)
+        self.assertIn(
+            "FAIL tclavelloux/promy-x protect-main_bypass_actors (got 1, want 0)", out
+        )
+
+    def test_enforcement_active_ok(self):
+        code, out, _, _ = run(args=["tclavelloux/promy-x"])
+        self.assertEqual(code, 0)
+        self.assertIn("ok   tclavelloux/promy-x protect-main_enforcement (got active)", out)
+
+    def test_disabled_ruleset_fails(self):
+        code, out, _, _ = run(
+            args=["tclavelloux/promy-x"], extra_env={"FAKE_ENFORCEMENT": "disabled"}
+        )
+        self.assertEqual(code, 1)
+        self.assertIn(
+            "FAIL tclavelloux/promy-x protect-main_enforcement (got disabled, want active)", out
+        )
+
+    def test_missing_ruleset_fails(self):
+        code, out, _, _ = run(args=["tclavelloux/promy-x"], extra_env={"FAKE_RULESET": ""})
+        self.assertEqual(code, 1)
+        self.assertIn("FAIL tclavelloux/promy-x protect-main ruleset (missing)", out)
 
     def test_empty_listing_exits_2(self):
         code, out, err, _ = run(listing="")

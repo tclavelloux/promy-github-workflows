@@ -14,6 +14,8 @@
 #   From the clipboard, clear it afterwards:
 #     GH_TOKEN= APP_CLIENT_ID=<id> APP_PRIVATE_KEY_FILE=<(pbpaste) \
 #       scripts/apply-repo-settings.sh <owner/repo>; pbcopy </dev/null
+# - Auto-merge is allowed and the copied ruleset has no bypass actors: a merge,
+#   admin or not, waits for the required checks. Emergencies: scripts/emergency-merge.sh.
 # - The App installation cannot be scripted with a user token; the script prints
 #   the manual step.
 #
@@ -41,6 +43,7 @@ ghx() {
 }
 
 # Squash-only with the PR title as the commit: release-please parses it.
+# allow_auto_merge lets `gh pr merge --auto` queue until required checks pass.
 # Secret scanning and push protection stop a leaked key before it lands.
 echo "apply $REPO merge and security settings"
 ghx api -X PATCH "repos/$REPO" --silent --input - <<'JSON'
@@ -49,6 +52,7 @@ ghx api -X PATCH "repos/$REPO" --silent --input - <<'JSON'
   "allow_merge_commit": false,
   "allow_rebase_merge": false,
   "delete_branch_on_merge": true,
+  "allow_auto_merge": true,
   "squash_merge_commit_title": "PR_TITLE",
   "squash_merge_commit_message": "PR_BODY",
   "has_wiki": false,
@@ -68,7 +72,9 @@ echo "apply $REPO vulnerability alerts and automated security fixes"
 ghx api -X PUT "repos/$REPO/vulnerability-alerts" --silent
 ghx api -X PUT "repos/$REPO/automated-security-fixes" --silent
 
-# Copy the reference ruleset verbatim (required checks included), create or update.
+# Copy the reference ruleset (required checks included), create or update.
+# bypass_actors is forced empty: an admin merge must not skip required checks.
+# enforcement is forced active: a reference left disabled must not spread.
 echo "apply $REPO $RULESET ruleset from $REF"
 ref_id=$("$GH" api "repos/$REF/rulesets" --jq ".[] | select(.name == \"$RULESET\") | .id") || exit 2
 if [ -z "$ref_id" ]; then
@@ -76,7 +82,7 @@ if [ -z "$ref_id" ]; then
   exit 2
 fi
 body=$("$GH" api "repos/$REF/rulesets/$ref_id" \
-  --jq '{name, target, enforcement, conditions, rules, bypass_actors}') || exit 2
+  --jq '{name, target, enforcement: "active", conditions, rules, bypass_actors: []}') || exit 2
 own_id=$("$GH" api "repos/$REPO/rulesets" --jq ".[] | select(.name == \"$RULESET\") | .id") || exit 2
 if [ -n "$own_id" ]; then
   printf '%s' "$body" | ghx api -X PUT "repos/$REPO/rulesets/$own_id" --silent --input -
