@@ -538,7 +538,6 @@ def write_outputs(ctx, results, out):
             "",
             f"- Resolver: `{uv_version(ctx)}`, `uv lock --upgrade-package <pkg>==<fixed>` per package.",
             "- osv-scanner re-verified these IDs are gone from the patched locks.",
-            "- This PR is never auto-merged: review it and merge it by hand.",
         ]
     write(out, "pr-body.md", "\n".join(body) + "\n" if body else "")
 
