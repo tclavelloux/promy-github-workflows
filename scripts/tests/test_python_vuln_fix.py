@@ -275,7 +275,7 @@ class FixTest(unittest.TestCase):
         self.assertIn("max severity 9.1", body)
         self.assertIn("uv 0.12.18 (fake)", body)
         self.assertIn("osv-scanner re-verified these IDs are gone", body)
-        self.assertIn("never auto-merged", body)
+        self.assertNotIn("never auto-merged", body)
 
     def test_scanner_invocation_and_rescan(self):
         w = Workspace(self, {"store": STORE()}, osv={"store": [CERTIFI, None]})

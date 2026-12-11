@@ -686,7 +686,6 @@ jobs:
                       "",
                       f"- Resolver: `{uv_version(ctx)}`, `uv lock --upgrade-package <pkg>==<fixed>` per package.",
                       "- osv-scanner re-verified these IDs are gone from the patched locks.",
-                      "- This PR is never auto-merged: review it and merge it by hand.",
                   ]
               write(out, "pr-body.md", "\n".join(body) + "\n" if body else "")
 
@@ -890,6 +889,12 @@ jobs:
               echo
             fi
             cat "$tmp/pr-body.md"
+            echo
+            if [ -z "$APP_SLUG" ]; then
+              echo "- A human merges this PR: the automerge gate only merges PRs opened by the \`promy-fleet-bot\` App."
+            else
+              echo "- If the caller runs \`dependabot-automerge\` and CI is green, the [automerge gate](https://github.com/tclavelloux/promy-github-workflows/blob/main/docs/dependency-automation.md#automerge-gate) merges this PR; otherwise a human merges it."
+            fi
           } > "$tmp/pr-body-final.md"
 
           pr_url=$(gh pr create --repo "$REPO" --base "$BASE" --head "$branch" --title "$title" --body-file "$tmp/pr-body-final.md")
