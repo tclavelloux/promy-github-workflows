@@ -42,7 +42,8 @@ Under a strict ruleset a sibling PR merged first leaves the next one behind; Git
 - Without the App secrets (in the Dependabot store): notice only (`comment @dependabot rebase by hand`). A `GITHUB_TOKEN` comment is not used: it is not honoured.
 - Fleet-bot PRs: notice only. Nothing rebases a `fix/vuln-*` branch, and `gh pr update-branch` by a human adds a commit the gate refuses: a human merges it.
 - Dependabot's rebase push starts CI, which re-enters the job; the loop ends when the PR merges or a check fails.
-- Rejected: `gh pr merge --auto` (`allow_auto_merge: false` fleet-wide); `update-branch` with `GITHUB_TOKEN` (its push starts no CI, the PR sticks).
+- The gate merges with `gh pr merge`, not `--auto`. Humans may queue with `--auto`: `allow_auto_merge` is on fleet-wide.
+- Rejected: `update-branch` with `GITHUB_TOKEN` (its push starts no CI, the PR sticks).
 - Step summary row `Rebase request`: `acknowledged`, `unacknowledged`, `comment-failed`, `no-app`, `not-applicable`.
 
 ## Excluded dependencies

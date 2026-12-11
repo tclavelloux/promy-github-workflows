@@ -72,6 +72,9 @@ for repo in "${REPOS[@]}"; do
   # not accumulate stale heads.
   check "$repo" delete_branch_on_merge true "repos/$repo" .delete_branch_on_merge
 
+  # `gh pr merge --auto` queues a PR until its required checks pass, instead of failing.
+  check "$repo" allow_auto_merge true "repos/$repo" .allow_auto_merge
+
   # 204 when alerts are on, 404 when off: a non-zero exit is the answer here,
   # not an error.
   if "$GH" api "repos/$repo/vulnerability-alerts" >/dev/null 2>&1; then

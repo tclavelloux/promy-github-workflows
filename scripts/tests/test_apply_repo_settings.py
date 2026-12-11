@@ -35,7 +35,7 @@ case "$endpoint" in
   */automated-security-fixes) echo true ;;
   *)
     case "$4" in
-      .allow_squash_merge|.delete_branch_on_merge) echo true ;;
+      .allow_squash_merge|.delete_branch_on_merge|.allow_auto_merge) echo true ;;
       *) echo false ;;
     esac ;;
 esac
@@ -74,6 +74,7 @@ class ApplyRepoSettings(unittest.TestCase):
         self.assertEqual(code, 0, out)
         self.assertIn(f"ARGS api -X PATCH repos/{NEW} ", seen)
         self.assertIn('"allow_squash_merge": true', seen)
+        self.assertIn('"allow_auto_merge": true', seen)
         self.assertIn('"secret_scanning_push_protection": {"status": "enabled"}', seen)
         self.assertIn(
             f"api -X PUT repos/{NEW}/actions/permissions/workflow --silent "

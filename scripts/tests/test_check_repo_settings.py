@@ -29,6 +29,7 @@ case "$endpoint" in
     case "$4" in
       .allow_squash_merge) echo true ;;
       .delete_branch_on_merge) echo "${FAKE_DELETE_BRANCH:-true}" ;;
+      .allow_auto_merge) echo "${FAKE_AUTO_MERGE:-true}" ;;
       *) echo false ;;
     esac ;;
 esac
@@ -88,6 +89,16 @@ class CheckRepoSettings(unittest.TestCase):
         self.assertIn(
             "FAIL tclavelloux/promy-x delete_branch_on_merge (got false, want true)", out
         )
+
+    def test_allow_auto_merge_checked(self):
+        code, out, _, _ = run(args=["tclavelloux/promy-x"])
+        self.assertEqual(code, 0)
+        self.assertIn("ok   tclavelloux/promy-x allow_auto_merge (got true)", out)
+
+    def test_allow_auto_merge_off_fails(self):
+        code, out, _, _ = run(args=["tclavelloux/promy-x"], extra_env={"FAKE_AUTO_MERGE": "false"})
+        self.assertEqual(code, 1)
+        self.assertIn("FAIL tclavelloux/promy-x allow_auto_merge (got false, want true)", out)
 
     def test_empty_listing_exits_2(self):
         code, out, err, _ = run(listing="")
