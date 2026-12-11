@@ -42,6 +42,7 @@ ghx() {
 
 # Squash-only with the PR title as the commit: release-please parses it.
 # Secret scanning and push protection stop a leaked key before it lands.
+# Auto-merge lets `gh pr merge --auto` queue a PR until its required checks pass.
 echo "apply $REPO merge and security settings"
 ghx api -X PATCH "repos/$REPO" --silent --input - <<'JSON'
 {
@@ -49,6 +50,7 @@ ghx api -X PATCH "repos/$REPO" --silent --input - <<'JSON'
   "allow_merge_commit": false,
   "allow_rebase_merge": false,
   "delete_branch_on_merge": true,
+  "allow_auto_merge": true,
   "squash_merge_commit_title": "PR_TITLE",
   "squash_merge_commit_message": "PR_BODY",
   "has_wiki": false,
