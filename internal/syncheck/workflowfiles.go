@@ -253,6 +253,14 @@ func (c *checker) checkDependabot() {
 			if atRoot {
 				have[scalar(val(u, "package-ecosystem"))] = true
 			}
+			if atRoot && c.prof == goProfile && scalar(val(u, "package-ecosystem")) == "gomod" {
+				for _, name := range GoDependabotIgnores {
+					if !ignoresUnconditionally(u, name) {
+						c.add(dependabotYML, line(val(u, "package-ecosystem"), line(uk, 1)), ruleDependabot,
+							"gomod entry does not ignore %s; copy its ignore from templates/dependabot.yml (reason: internal/syncheck/policy.go GoDependabotIgnores)", name)
+					}
+				}
+			}
 		}
 	}
 	ecosystems := []string{"gomod", "github-actions"}

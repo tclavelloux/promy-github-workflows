@@ -154,6 +154,8 @@ func TestDrift(t *testing.T) {
 		{name: "release-please wrong job name", edits: []edit{ed(rpRel, "  release-please:\n    # Must", "  release:\n    # Must")}, rules: []string{"release-please"}, msg: "want exactly one job"},
 		{name: "release-please two jobs", edits: []edit{ed(rpRel, "jobs:\n", "jobs:\n  other:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo hi\n")}, rules: []string{"release-please"}, msg: "want exactly one job"},
 		{name: "dependabot missing gomod", edits: []edit{ed(depRel, "package-ecosystem: gomod", "package-ecosystem: pip")}, rules: []string{"dependabot"}, msg: `"gomod"`},
+		{name: "gomod entry bumps vitess", edits: []edit{ed(depRel, "    ignore:\n      - dependency-name: github.com/dolthub/vitess\n", "")}, rules: []string{"dependabot"}, msg: "does not ignore github.com/dolthub/vitess"},
+		{name: "gomod vitess ignore narrowed", edits: []edit{ed(depRel, "      - dependency-name: github.com/dolthub/vitess\n", "      - dependency-name: github.com/dolthub/vitess\n        update-types: [version-update:semver-major]\n")}, rules: []string{"dependabot"}, msg: "does not ignore github.com/dolthub/vitess"},
 		{name: "dependabot.yml missing", do: func(t *testing.T, r string) { _ = os.Remove(filepath.Join(r, depRel)) }, rules: []string{"dependabot"}, msg: "file missing"},
 		{name: "vuln-fix wrong permissions", base: "pass-rollout", edits: []edit{ed(vfRel, "issues: write", "issues: read")}, rules: []string{"vuln-fix"}, msg: `job "fix" permissions`},
 		{name: "vuln-fix calls python-vuln-fix", base: "pass-rollout", edits: []edit{ed(vfRel, "go-vuln-fix.yml@go-vuln-fix/v1", "python-vuln-fix.yml@python-vuln-fix/v1")}, rules: []string{"vuln-fix"}, msg: "go-vuln-fix.yml@go-vuln-fix/v1"},

@@ -71,6 +71,15 @@ var WorkflowMajors = map[string]int{
 
 var CommitTypes = []string{"feat", "fix", "docs", "style", "refactor", "perf", "test", "build", "ci", "chore", "revert"}
 
+// GoDependabotIgnores lists the dependencies the Go profile requires the
+// `gomod` entry at `/` to ignore unconditionally. Add a fleet-wide ignore here
+// with its reason, plus the `ignore:` line in templates/dependabot.yml.
+var GoDependabotIgnores = []string{
+	// Its stale v3.0.0-rc.3+incompatible tag outranks the pseudo-version
+	// go-mysql-server pins; vitess moves only with go-mysql-server.
+	"github.com/dolthub/vitess",
+}
+
 var CITriggerTypes = []string{"opened", "synchronize", "ready_for_review", "reopened"}
 var PRTitleTriggerTypes = []string{"opened", "edited", "reopened", "synchronize"}
 
