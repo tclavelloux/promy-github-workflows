@@ -1,13 +1,70 @@
-# promy-github-workflows
+# promy-github-workflows — fleet CI governance for the promy-* repos
 
-Fleet governance for the `promy-*` repos: reusable GitHub Actions workflows, shared pre-commit hooks, the `workflow-sync` policy checker and pin management. `main` changes for CI-infra reasons only.
+<!-- TOC -->
+* [Overview](#overview)
+* [Architecture](#architecture)
+* [Boundaries](#boundaries)
+* [Decision Log](#decision-log)
+* [Resources](#resources)
+<!-- TOC -->
 
-- Rules `workflow-sync` enforces, exemptions, policy changes: [docs/workflow-sync.md](docs/workflow-sync.md)
-- Dependabot, automerge and vuln-fix automation, onboarding a repo: [docs/dependency-automation.md](docs/dependency-automation.md)
-- Pinned tool versions and bump procedures: [docs/pin-bumps.md](docs/pin-bumps.md)
-- Inputs, defaults, secrets and outputs of each workflow: the `on.workflow_call` block of its YAML under `.github/workflows/`
+## Overview
 
-## Versioning and pinning
+Fleet governance for the `promy-*` repos: reusable GitHub Actions workflows, shared pre-commit hooks, the `workflow-sync` policy checker and pin management. Every caller repo runs its CI and local hooks from here, so a change here is a fleet-wide change. `main` changes for CI-infra reasons only.
+
+### Implemented
+
+Reusable workflows, called at job level ([caller wiring](HOWTO.md#workflows)):
+
+| Workflow | Purpose | Profile |
+|---|---|---|
+| [`go-lint.yml`](HOWTO.md#go-lintyml) | golangci-lint, fmt, config verify, `go mod tidy -diff`, `workflow-sync` | Go |
+| [`go-test.yml`](HOWTO.md#go-testyml) | `go test -race` with coverage profile upload | Go |
+| [`go-coverage.yml`](HOWTO.md#go-coverageyml) | Gate a coverage profile, sticky PR comment | Go |
+| [`go-vuln.yml`](HOWTO.md#go-vulnyml) | govulncheck, called vulns only | Go |
+| [`go-docker.yml`](HOWTO.md#go-dockeryml) | Dockerfile `golang:` minor vs `go` directive, then `docker build` | Go |
+| [`python-ci.yml`](HOWTO.md#python-ciyml) | lint, typecheck, test and vuln of each uv project in one job | Python |
+| [`python-*.yml`](HOWTO.md#python-workflows) | lint, typecheck, vuln, test (superseded by `python-ci`), docker for uv projects | Python |
+| [`docs-lint.yml`](HOWTO.md#docs-lintyml) | `workflow-sync` for a repo with no code | Docs |
+| [`flutter-lint.yml`](HOWTO.md#flutter-lintyml) | `dart format`, `dart analyze --fatal-infos`, `workflow-sync` | Flutter |
+| [`flutter-vuln.yml`](HOWTO.md#flutter-vulnyml) | osv-scanner over the root `pubspec.lock` | Flutter |
+| [`flutter-test.yml`](HOWTO.md#flutter-testyml) | `flutter test --coverage` with `lcov.info` upload | Flutter |
+| [`gitleaks.yml`](HOWTO.md#gitleaksyml) | Secret scan of the PR's commits | All |
+| [`pr-title.yml`](HOWTO.md#pr-titleyml) | Conventional Commits PR title | All |
+| [`release-please.yml`](HOWTO.md#release-pleaseyml) | Release PR, tag, GitHub release | All |
+| [`dependabot-automerge.yml`](HOWTO.md#dependabot-automergeyml) | Squash-merge green bot PRs | All |
+| [`go-vuln-fix.yml`, `python-vuln-fix.yml`](HOWTO.md#vuln-fix) | Weekly `fix(deps)` PR for advisories | Go, Python |
+| [`pin-drift.yml`](HOWTO.md#pin-driftyml) | Monthly issue for pins behind upstream | This repo only |
+| [`coverage-pin-sync.yml`](HOWTO.md#coverage-pin-syncyml) | Sync `GoTestCoverageVersion` on Dependabot go-test-coverage bumps | This repo only |
+
+Also:
+
+- Docs-only and release PRs skip the expensive steps of the Go and `python-docker` jobs while still reporting their checks: [Docs-only and release PRs](HOWTO.md#docs-only-and-release-prs).
+- Opt-in zizmor audit in every lint workflow: [zizmor audit](HOWTO.md#zizmor-audit).
+- Pre-commit hooks `no-direct-commit-to-main`, `go-vuln`, `py-vuln`, `flutter-vuln`, `flutter-l10n-guard`, `workflow-sync`, plus the hygiene hooks re-run in CI: [Pre-commit hooks](HOWTO.md#pre-commit-hooks).
+- `workflow-sync` checks each caller's CI wiring against the fleet policy, locally and in CI: [docs/workflow-sync.md](docs/workflow-sync.md).
+- Dependabot grouping, automerge and vuln-fix PRs: [docs/dependency-automation.md](docs/dependency-automation.md).
+- Pin management: `pin-manifest.json` plus `pin-drift.yml` detect tools behind upstream; `coverage-pin-sync.yml` syncs the go-test-coverage pin: [docs/pin-bumps.md](docs/pin-bumps.md).
+
+### Planned
+
+- Flutter coverage gate: `flutter-test.yml` uploads `coverage-lcov`, but nothing gates it yet; the `workflow-sync` Flutter profile waits on it ([Profiles](docs/workflow-sync.md#profiles)).
+
+## Architecture
+
+### Layers
+
+Callers consume this repo through two kinds of ref:
+
+```
+caller ci.yml
+  └─ uses: <workflow>.yml@<workflow>/vN ──► .github/workflows/<workflow>.yml
+                                              └─ lint job runs the workflow-sync hook at the caller's rev
+caller .pre-commit-config.yaml
+  └─ rev: hooks/vX.Y.Z ──► .pre-commit-hooks.yaml ──► hooks/*.sh
+                                                  ├─► cmd/workflow-sync ──► internal/syncheck (policy.go, rules)
+                                                  └─► bin/ + lib/ (flutter-l10n-guard)
+```
 
 | Consumer | Ref | Why |
 |---|---|---|
@@ -15,550 +72,78 @@ Fleet governance for the `promy-*` repos: reusable GitHub Actions workflows, sha
 | `rev:` in `.pre-commit-config.yaml` | immutable `hooks/vX.Y.Z` | pre-commit resolves a rev once and caches it; a moving tag is never re-fetched |
 
 - Each workflow has its own tag namespace: moving `<workflow>/vN` plus immutable `<workflow>/vX.Y.Z`. A git tag is repo-wide, so a shared bare `v1` would freeze every workflow at once.
-- zizmor flags `<workflow>/vN` refs under its default `hash-pin` policy. Copy `templates/zizmor.yml` to `.github/zizmor.yml` in the caller; rule `zizmor-config` keeps it to that one policy.
-- Callers get the zizmor audit from the lint workflows: `with: {zizmor: true}` on the lint job (`go-lint`, `python-lint`, `python-ci`, `flutter-lint`, `docs-lint`) plus `.github/zizmor.yml`. Opt-in, so a moving major never turns a caller red; rule `ci-lint-sync` does not require it.
-- Current majors: `go-coverage/v2`, every other workflow `/v1`. `workflow-sync` rule `governance-ref` rejects anything else: bare `v1`/`v2`, `main`, SHAs, immutable `x/v1.2.3`, frozen majors.
-- Additive change (new optional input, new default version): move the major. Semantic change: cut a new major and freeze the old one.
-- Never put `hooks/v1` in a `rev:`; pre-commit warns `appears to be a mutable reference` and the cache never updates. Cut a new `hooks/vX.Y.Z` for every hook or policy change; never move an existing one. Consumers update with `pre-commit autoupdate --repo https://github.com/tclavelloux/promy-github-workflows`.
-- Release first, then bump consumers. Tag history is in the annotated tags (`git tag -n -l '<workflow>/*'`).
+- Current majors: `WorkflowMajors` in [`internal/syncheck/policy.go`](internal/syncheck/policy.go). `workflow-sync` rule `governance-ref` rejects any other ref: bare `v1`/`v2`, `main`, SHAs, immutable `x/v1.2.3`, frozen majors.
+- Policy and checker ship together: the local hook and the CI step run the same code at the caller's pinned `rev:` ([What runs where](docs/workflow-sync.md#what-runs-where)).
+- Versioning and tagging rules: [HOWTO Code Conventions](HOWTO.md#code-conventions).
 
-## Workflows
+### Project Structure
 
-All are called at job level and grant `contents: read` unless stated. Never path-filter a job that is a required check: one that does not run blocks the PR.
+```
+.github/workflows/   reusable workflows (on.workflow_call), plus this repo's ci.yml, pin-drift.yml, coverage-pin-sync.yml
+.pre-commit-hooks.yaml  hook declarations
+hooks/               hook scripts (no-direct-commit-to-main, go-vuln, py-vuln, flutter-vuln)
+cmd/workflow-sync/   workflow-sync entry point
+internal/syncheck/   policy (policy.go), rules, governance tests, testdata/ fixtures (pass-*)
+bin/, lib/, test/    flutter-l10n-guard Dart package (root pubspec.yaml)
+scripts/             logic inlined into workflows, repo-settings scripts, pin_drift.py; tests/ (unittest)
+templates/           files callers copy: Go at the root, python/, flutter/, docs/ per profile
+docs/                workflow-sync, dependency automation, pin bumps references
+pin-manifest.json    every manually pinned tool and where its version lives
+.*-version, .*-sha256  this repo's tool pins (actionlint, zizmor, govulncheck, osv-scanner)
+```
 
-| Workflow | Purpose | Profile |
+### Conventions
+
+- A reusable workflow cannot check out its own files at its pinned ref, so each script it needs is inlined from `scripts/` and kept byte-identical by Go tests ([`go-vuln-fix`](docs/dependency-automation.md#go-vuln-fix)).
+- Values duplicated between `policy.go`, workflow defaults, `.pre-commit-hooks.yaml`, pin files and `templates/` are held equal by `governance_test.go` and siblings ([Change the policy](docs/workflow-sync.md#change-the-policy)).
+- Every third-party `uses:` is pinned to a full commit SHA with a `# vX.Y.Z` comment.
+- This repo sits outside the `workflow-sync` profile system ([why](docs/workflow-sync.md#this-repo-is-outside-the-profile-system)).
+
+See [HOWTO.md](HOWTO.md) for maintainer conventions, the getting-started guide and the per-workflow operational reference.
+
+## Boundaries
+
+### Upstream (what this repo pins)
+
+| Upstream | Role | Entry point |
 |---|---|---|
-| [`go-lint.yml`](#go-lintyml) | golangci-lint, fmt, config verify, `go mod tidy -diff`, `workflow-sync` | Go |
-| [`go-test.yml`](#go-testyml) | `go test -race` with coverage profile upload | Go |
-| [`go-coverage.yml`](#go-coverageyml) | Gate a coverage profile, sticky PR comment | Go |
-| [`go-vuln.yml`](#go-vulnyml) | govulncheck, called vulns only | Go |
-| [`go-docker.yml`](#go-dockeryml) | Dockerfile `golang:` minor vs `go` directive, then `docker build` | Go |
-| [`python-ci.yml`](#python-ciyml) | lint, typecheck, test and vuln of each uv project in one job | Python |
-| [`python-*.yml`](#python-workflows) | lint, typecheck, vuln, test (superseded by `python-ci`), docker for uv projects | Python |
-| [`docs-lint.yml`](#docs-lintyml) | `workflow-sync` for a repo with no code | Docs |
-| [`flutter-lint.yml`](#flutter-lintyml) | `dart format`, `dart analyze --fatal-infos`, `workflow-sync` | Flutter |
-| [`flutter-vuln.yml`](#flutter-vulnyml) | osv-scanner over the root `pubspec.lock` | Flutter |
-| [`flutter-test.yml`](#flutter-testyml) | `flutter test --coverage` with `lcov.info` upload | Flutter |
-| [`gitleaks.yml`](#gitleaksyml) | Secret scan of the PR's commits | All |
-| [`pr-title.yml`](#pr-titleyml) | Conventional Commits PR title | All |
-| [`release-please.yml`](#release-pleaseyml) | Release PR, tag, GitHub release | All |
-| [`dependabot-automerge.yml`](#dependabot-automergeyml) | Squash-merge green bot PRs | All |
-| [`go-vuln-fix.yml`, `python-vuln-fix.yml`](#vuln-fix) | Weekly `fix(deps)` PR for advisories | Go, Python |
-| [`pin-drift.yml`](#pin-driftyml) | Monthly issue for pins behind upstream | This repo only |
-| [`coverage-pin-sync.yml`](#coverage-pin-syncyml) | Sync `GoTestCoverageVersion` on Dependabot go-test-coverage bumps | This repo only |
+| Third-party GitHub Actions (`actions/*`, `astral-sh/setup-uv`, `subosito/flutter-action`, `gitleaks/gitleaks-action`, `googleapis/release-please-action`, `dependabot/fetch-metadata`, `vladopajic/go-test-coverage`, …) | Steps of the reusable workflows | `uses:` in [`.github/workflows/`](.github/workflows/), SHA-pinned |
+| Tools (golangci-lint, govulncheck, osv-scanner, uv, ruff, Flutter SDK, go-test-coverage, actionlint, zizmor) and template hook revs | Versions the workflows, hooks and templates install | [`pin-manifest.json`](pin-manifest.json) |
+| Fleet GitHub App `promy-fleet-bot` | Opens or comments on bot PRs so CI runs on them; auth: `APP_CLIENT_ID`, `APP_PRIVATE_KEY` | [docs/dependency-automation.md](docs/dependency-automation.md) |
 
-### Docs-only and release PRs
+### Downstream (repos that call this repo)
 
-Never path-filter a job; skip steps instead. `go-lint`, `go-test`, `go-docker`, `go-coverage` and `python-docker` run the `pr-scope` block (`scripts/pr-scope.sh`, inlined byte-identical) after a `fetch-depth: 2` checkout. When every file the PR changes is a root `*.md`, a `docs/**/*.md` or `.release-please-manifest.json`, the expensive steps are skipped; the job still runs, so required check names still report.
+The repo is public: callers reference workflows by tag, and pre-commit clones it over anonymous HTTPS.
 
-| Workflow | Skipped | Still runs |
+| Profile | Repos | Workflows called |
 |---|---|---|
-| `go-lint` | golangci-lint install, run, fmt, config verify, `go mod tidy -diff` | `workflow-sync` |
-| `go-docker` | `docker build` | Dockerfile vs `go` directive gate |
-| `go-coverage` | artifact download, threshold gate, PR comment | `.testcoverage.yml` and `go.mod` checks |
-| `python-docker` | buildx, build, smoke test | Dockerfile exists |
-| `go-test` | `setup-go`, `go test`, artifact upload | checkout |
+| Go | promy-product, promy-user, promy-crm, promy-subscription, promy-identifier, promy-template-go; libraries promy-event-bus, promy-go-kit | `go-lint`, `go-test`, `go-coverage`, `go-vuln`, `go-docker` (services only), `go-vuln-fix`, `gitleaks`, `pr-title`, `release-please`, `dependabot-automerge` |
+| Python | promy-market-catalog | `python-ci`, `python-docker`, `python-vuln-fix`, `gitleaks`, `pr-title`, `release-please`, `dependabot-automerge` |
+| Flutter | promy-frontend | `flutter-lint`, `flutter-test`, `flutter-vuln`, `gitleaks`, `pr-title`, `release-please` |
+| Docs | promy-steering | `docs-lint`, `gitleaks`, `pr-title` |
 
-- Skip needs a `pull_request` merge commit with both parents. Anything else (push, depth-1 checkout, git error, empty diff) sets `skip=false` and runs everything.
-- Any file under a `testdata` path, a root-level non-`.md` file, a nested `.md` outside `docs/` or a manifest below the root runs everything.
-- `go-vuln`, `gitleaks`, `pr-title` and every `python-ci` / Python lint, typecheck, test, vuln step never skip: they are about a minute each or security gates.
-- `go-test` and `go-coverage` skip on the same PRs, so `coverage` never waits on a missing artifact. A caller still on an inline `test` job that does not skip is safe on any `go-coverage` version; one that skips needs this block in `go-coverage`.
+Every caller also pins the governance hooks in `.pre-commit-config.yaml`.
 
-### `go-lint.yml`
+### API Surface
 
-```yaml
-jobs:
-  lint:
-    if: github.event.pull_request.draft == false
-    uses: tclavelloux/promy-github-workflows/.github/workflows/go-lint.yml@go-lint/v1
-    with:
-      workflow-sync: true
-      zizmor: true
-```
+- Reusable workflows: inputs, defaults, secrets and outputs are the `on.workflow_call` block of each YAML under [`.github/workflows/`](.github/workflows/).
+- Pre-commit hooks: [`.pre-commit-hooks.yaml`](.pre-commit-hooks.yaml).
+- `workflow-sync` rules, exemptions and output format: [docs/workflow-sync.md](docs/workflow-sync.md).
+- Caller templates: [`templates/`](templates/).
 
-Fails on:
+## Decision Log
 
-- `golangci-lint run` findings, with the caller's `.golangci.yml`.
-- `golangci-lint fmt --diff`: unformatted code.
-- `golangci-lint config verify`: `.golangci.yml` invalid for the pinned version.
-- `go mod tidy -diff`: `go.mod`/`go.sum` not tidy (Go 1.23+).
-- `workflow-sync` findings, when `workflow-sync: true` (required by rule `ci-lint-sync`). Runs as the last step, even after an earlier failure. Needs `- id: workflow-sync` in the caller's `.pre-commit-config.yaml`.
-- [hygiene hooks](#hygiene-hooks-in-ci): always on, docs-only PRs included.
-- `zizmor` findings (`--persona=regular` over `.github/workflows/`), when `zizmor: true`. Runs after `workflow-sync`. Inputs `zizmor-version` and `zizmor-sha256` default to this repo's `.zizmor-version` and `.zizmor-sha256`; a different version needs its own digest.
-
-A `.golangci-version` that differs from the `golangci-lint-version` default emits a `::warning`, never a failure.
-
-Local twin: the `repo: local` hooks that rule `precommit-go-hooks` requires, as in `promy-template-go/.pre-commit-config.yaml`.
-
-### `go-test.yml`
-
-```yaml
-test:
-  if: github.event.pull_request.draft == false
-  uses: tclavelloux/promy-github-workflows/.github/workflows/go-test.yml@go-test/v1
-  with:
-    timeout-minutes: 20
-```
-
-Tests that need Redis:
-
-```yaml
-  with:
-    timeout-minutes: 20
-    redis: true
-```
-
-- Check name: `test / test` (caller job `test`, reusable job `test`). Update the branch ruleset's required context from `test`.
-- Runs `go test -race -failfast -coverpkg=./... -covermode=atomic -coverprofile=coverage.raw.out -count=1 ./...` on `ubuntu-latest`, then uploads artifact `coverage-profile` (`coverage.raw.out`, 1 day, `if-no-files-found: error`) for `coverage`. Keep the command in step with `make check-coverage`.
-- Inputs: `timeout-minutes` (required, number), `go-version-file` (default `go.mod`), `redis` (boolean, default `false`).
-- `redis: true` starts `redis:7` on `localhost:6379`, waits for `redis-cli ping` to report healthy, and exports `REDIS_TEST_DSN=redis://localhost:6379/15` to the test step. No other services.
-- `workflow-sync` requires this job from `hooks/v1.11.0`; earlier tags require the inline job it replaces. Bump `rev:` in the same PR that adopts it.
-- Docs-only and release PRs skip `setup-go`, `go test` and the upload; the job still reports green.
-
-### `go-coverage.yml`
-
-Gates the profile `go-test.yml` uploads; it runs no tests. Thresholds and exclusions come only from the caller's `.testcoverage.yml` (also read by the pre-push hook); `module-prefix` comes from `go.mod`.
-
-```yaml
-coverage:
-  needs: test
-  permissions:
-    contents: read
-    pull-requests: write
-  uses: tclavelloux/promy-github-workflows/.github/workflows/go-coverage.yml@go-coverage/v2
-```
-
-- A missing `.testcoverage.yml` fails the job (no zero-threshold fallback). Canonical shape: `promy-crm`'s.
-- One sticky PR comment: statement-weighted per-package breakdown; on failure, every file below threshold with its uncovered line ranges. The comment posts before the check goes red.
-- Exact `coverage` job shape: rule `ci-job-permissions`. Set no `secrets:` key; `GITHUB_TOKEN` reaches the called workflow without it. Inputs `coverage-artifact` (default `coverage-profile`) and `profile-filename` (default `coverage.raw.out`) match what `go-test.yml` uploads.
-
-### `go-vuln.yml`
-
-Fails on any **called** vulnerability (reachable from the caller's code, not merely in `go.sum`).
-
-- Gate: `scripts/go-vuln-gate.sh`, inlined in the workflow. Parses `govulncheck -format json`; `args` may not contain `-format` or `-json`.
-- Fails on any called advisory except an unexpired entry of the accepted list. A scanner or list error also fails (fail closed).
-- Accepted list: literal `GO_VULN_ACCEPT` env on the scan step in `go-vuln.yml`. Not an input, so callers cannot widen it. No per-repo list.
-- Entry: `<GO-ID> <expires YYYY-MM-DD> <issue URL> <reason>`, one per line. Expiry at most 90 days ahead (`internal/syncheck/go_vuln_gate_test.go`). Valid through the expiry date (UTC).
-- Accepted IDs print as `::notice` and in the step summary table "Accepted advisories". Within 14 days of expiry (expiry day included) they print `::warning` with status `expiring`; the job stays green. An expired entry turns `vuln` red again.
-- Runbook: [Accepting an advisory](docs/dependency-automation.md#accepting-an-advisory).
-- Add, renew or remove an entry only by PR to `go-vuln.yml`, then tag a new `go-vuln/v1.x.y` and move `go-vuln/v1`.
-- Precondition for an entry: evidence that the affected feature is unused in repo code and in Yokai's setup, and a tracking issue.
-- Never list a stdlib advisory that has a fix: `go-vuln-fix` bumps the `go` directive.
-- `hooks/go-vuln.sh` applies the same list, read from `go-vuln.yml` next to the hook.
-
-```yaml
-  vuln:
-    if: github.event.pull_request.draft == false
-    uses: tclavelloux/promy-github-workflows/.github/workflows/go-vuln.yml@go-vuln/v1
-```
-
-### `go-docker.yml`
-
-```yaml
-  docker:
-    if: github.event.pull_request.draft == false
-    uses: tclavelloux/promy-github-workflows/.github/workflows/go-docker.yml@go-docker/v1
-```
-
-1. Static gate: each `golang:` base image in each listed Dockerfile must match the `go` directive's minor (`golang:1.26` vs `go 1.26.8` passes).
-   - Fails: minor mismatch; a listed file missing (set `dockerfiles` to the files the repo ships); `golang:latest` or any tag without X.Y.
-   - Passes with a `::notice`: a file with no `golang:` line. Every `golang:` stage of a multistage file is checked.
-2. `docker build`, no push. `build: false` skips it.
-
-Required iff the repo has a root `Dockerfile` (rule `ci-jobs`).
-
-### `python-ci.yml`
-
-One job per uv project (matrix over `projects`) running lint, typecheck, test and vuln as steps named `lint: ...`, `typecheck: ...`, `test: ...`, `vuln: ...`. One checkout, one `setup-uv`, one `uv sync --frozen` per project instead of four. Every step runs even when an earlier one failed; the job fails when any step failed.
-
-```yaml
-jobs:
-  check:
-    if: github.event.pull_request.draft == false
-    uses: tclavelloux/promy-github-workflows/.github/workflows/python-ci.yml@python-ci/v1
-    with:
-      projects: '["src/leaflet","src/store"]'
-      workflow-sync: true
-      zizmor: true
-```
-
-- Check name per project: `check / check (src/store)`.
-- Inputs: `projects`, `ruff-version`, `deptry-args`, `baseline-file`, `require-baseline`, `basedpyright-args`, `markers`, `pytest-args`, `osv-scanner-version`, `osv-scanner-sha256`, `osv-args`, `workflow-sync`, `zizmor`, `zizmor-version`, `zizmor-sha256`. Defaults and semantics equal those of the four workflows below; `args` became `basedpyright-args`, `pytest-args` and `osv-args`.
-- Steps and failure conditions: the tables of `python-lint` ([hygiene hooks](#hygiene-hooks-in-ci) included), `python-typecheck`, `python-test` and `python-vuln` below. Once per run (matrix index 0): ruff, pin drift, `.python-version`, `projects`, `workflow-sync`, `zizmor` (when `zizmor: true`).
-- Logic: `scripts/python_pins.py` and `scripts/python_coverage_floor.py`, both inlined and compared byte-for-byte by the governance tests.
-- Migrating: bump the caller's `workflow-sync` hook `rev:` to the `hooks/vX.Y.Z` cut with this change (older revs reject `check` as an unknown job), replace the four caller jobs with `check`, remove them from `automerge.needs` and add `check`, swap the required checks (see below). Rule `ci-jobs` accepts either shape and rejects a mix.
-- `python-lint`, `python-typecheck`, `python-vuln` and `python-test` stay for callers that have not migrated.
-
-### Python workflows
-
-`python-{lint,typecheck,vuln,test,docker}.yml`, one caller job each (`lint`, `typecheck`, `vuln` and `test` are superseded by `python-ci.yml` above):
-
-```yaml
-jobs:
-  lint:
-    if: github.event.pull_request.draft == false
-    uses: tclavelloux/promy-github-workflows/.github/workflows/python-lint.yml@python-lint/v1
-    with:
-      projects: '["src/leaflet","src/store"]'
-      workflow-sync: true
-  typecheck:
-    if: github.event.pull_request.draft == false
-    uses: tclavelloux/promy-github-workflows/.github/workflows/python-typecheck.yml@python-typecheck/v1
-    with:
-      projects: '["src/leaflet","src/store"]'
-  # vuln, test, docker: same shape with python-vuln, python-test, python-docker
-```
-
-Start from `templates/python/` (`ci.yml`, `dependabot.yml`, `pre-commit-config.yaml` with the hygiene hooks that rule `precommit-hygiene-hooks` requires, `Makefile`, `vuln-fix.yml`).
-
-Shared contract:
-
-- `projects`: JSON array string of uv project directories (a directory with a tracked `uv.lock`). `workflow-sync` rule `ci-projects` requires exactly the repo's uv projects (`docker`: those with a `Dockerfile`).
-- Check names are fixed per project: `lint / lint (src/store)`. Use those names in the ruleset's required checks.
-- A listed project without its `uv.lock` (or `Dockerfile` for `python-docker`) fails the job.
-- uv version: the caller's `.uv-version`. Missing or malformed fails; no `latest` fallback.
-- `uv sync --frozen` everywhere. pytest, pytest-cov, deptry and basedpyright come from the project's own `dev` group.
-- No `permissions:` and no secrets on these caller jobs (rule `ci-job-permissions`).
-
-#### `python-lint.yml`
-
-| Check | Fails when |
+| Decision | Rationale |
 |---|---|
-| `ruff check`, `ruff format --check` | Findings, with the caller's `ruff.toml`, at the `ruff-version` input |
-| projects | A listed project lacks `pyproject.toml` or `uv.lock`, or a tracked `uv.lock` is not listed |
-| uv pin drift | `.uv-version`, the `astral-sh/uv-pre-commit` `rev:`, a `COPY --from=ghcr.io/astral-sh/uv:X` or a `[tool.uv] required-version` floor disagree |
-| ruff pin drift | `.ruff-version`, the `astral-sh/ruff-pre-commit` `rev: vX` or a `required-version` floor in `ruff.toml` / `[tool.ruff]` disagree |
-| `.python-version` | Missing in a project, disagrees with `FROM python:X.Y`, or violates `requires-python` |
-| `uv lock --check` | `uv.lock` stale against `pyproject.toml` |
-| deptry | Findings in the frozen env |
-| `workflow-sync` | Findings, when `workflow-sync: true`. Needs `- id: workflow-sync` at `hooks/v1.4.0` or later (the Python profile) |
-| [hygiene hooks](#hygiene-hooks-in-ci) | Any id fails (matrix index 0 only) |
-| zizmor | Findings, when `zizmor: true` (matrix index 0 only). Inputs `zizmor-version` and `zizmor-sha256` as in `go-lint.yml` |
+| Never path-filter a job that is a required check; skip steps instead | A required check that does not run blocks the PR |
+| zizmor audit is opt-in (`zizmor: true`); rule `ci-lint-sync` does not require it | A moving major must never turn a caller red |
+| `go-vuln` accepted advisories are a literal env in `go-vuln.yml`, not an input; no per-repo list | Callers cannot widen the list |
 
-- Drift checks read tracked files only and discover every uv project, template directories included. One annotation per mismatching file.
-- A missing pin in a uv project is an error: no `.uv-version`, no `required-version`, a Dockerfile with no uv `COPY`.
-- `required-version` is a floor; `.uv-version` must satisfy it. An exact `==X` passes with a warning (it breaks Dependabot's uv updater).
-- `.ruff-version` differing from the `ruff-version` input warns only.
-- Logic: `scripts/python_pins.py`, inlined into the workflow; tests in `scripts/tests/`.
+## Resources
 
-#### `python-typecheck.yml`
+- [HOWTO.md](HOWTO.md): conventions, local checks, tagging, per-workflow and per-hook reference
+- [docs/workflow-sync.md](docs/workflow-sync.md): rules `workflow-sync` enforces, exemptions, policy changes
+- [docs/dependency-automation.md](docs/dependency-automation.md): Dependabot, automerge and vuln-fix automation, onboarding a repo
+- [docs/pin-bumps.md](docs/pin-bumps.md): pinned tool versions and bump procedures
 
-`basedpyright --baselinefile .basedpyright/baseline.json` per project. New errors and warnings fail; baselined ones pass.
-
-- A missing baseline fails with the command to create it. Set `require-baseline: false` only for a project with zero findings: basedpyright writes no file then.
-- Regenerate a baseline only to shrink it.
-
-#### `python-vuln.yml`
-
-`osv-scanner scan source --lockfile <project>/uv.lock`. No reachability analysis: any advisory in the lock fails, minus ignores.
-
-- Config: `<project>/osv-scanner.toml`, else root `osv-scanner.toml`. Each ignore needs `id`, `reason`, `ignoreUntil` within 90 days (rule `osv-ignore-expiry`).
-- The binary is rejected unless its sha256 equals the `osv-scanner-sha256` input.
-
-#### `python-test.yml`
-
-`pytest -m "<markers>" --cov --cov-fail-under=<fail_under>` per project.
-
-- Floor: `[tool.coverage.report] fail_under` in the project's `pyproject.toml`, also used by `make check-coverage`. Missing, zero, negative, non-numeric or above 100 fails.
-- Warns when `[tool.coverage.run]` has no `source`.
-- Logic: `scripts/python_coverage_floor.py`, inlined.
-
-#### `python-docker.yml`
-
-Builds each project's Dockerfile (`linux/amd64`, no push), then `docker run --rm <image> <smoke-command>`, which must exit 0. Timeout 45 minutes.
-
-- Build context: each project directory unless the optional `context` input is set (see the `on.workflow_call` block in [`python-docker.yml`](.github/workflows/python-docker.yml)).
-
-### `docs-lint.yml`
-
-Runs `workflow-sync` (docs profile) in a repo with no `go.mod` or `uv.lock`. Single job, check name `lint / lint`. Inputs `zizmor`, `zizmor-version`, `zizmor-sha256` (as in `go-lint.yml`); no secrets.
-
-```yaml
-jobs:
-  lint:
-    if: github.event.pull_request.draft == false
-    uses: tclavelloux/promy-github-workflows/.github/workflows/docs-lint.yml@docs-lint/v1
-    with:
-      zizmor: true
-```
-
-- Root `.workflow-sync-profile` holding `docs`. A root `go.mod` or a tracked `uv.lock`/`pyproject.toml` beside it fails with `profile`.
-- `.pre-commit-config.yaml`: `- id: workflow-sync` at `hooks/v1.8.0` or later; earlier tags report `profile`.
-- [hygiene hooks](#hygiene-hooks-in-ci): always on.
-- Start from `templates/docs/`; its `pre-commit-config.yaml` carries the hygiene hooks that rule `precommit-hygiene-hooks` requires.
-
-### `flutter-lint.yml`
-
-Installs the Flutter SDK from the caller's `.flutter-version`, then lints. Check name `lint / lint`. No secrets.
-
-```yaml
-jobs:
-  lint:
-    if: github.event.pull_request.draft == false
-    uses: tclavelloux/promy-github-workflows/.github/workflows/flutter-lint.yml@flutter-lint/v1
-    with:
-      workflow-sync: true
-      l10n-guard: true
-      zizmor: true
-```
-
-- Input `workflow-sync` (boolean, default `false`; rule `ci-lint-sync` requires `true`). Runs the `workflow-sync` hook as the last step, even after an earlier failure; needs `- id: workflow-sync` in `.pre-commit-config.yaml`.
-- Input `l10n-guard` (boolean, default `false`; rule `flutter-l10n-guard` requires `true`). Runs the `flutter-l10n-guard` hook over the repo after `workflow-sync`, even after an earlier failure, unless the Flutter SDK setup failed; needs `- id: flutter-l10n-guard` in `.pre-commit-config.yaml`. Rule: [docs/workflow-sync.md](docs/workflow-sync.md).
-- [hygiene hooks](#hygiene-hooks-in-ci): always on, after `workflow-sync`.
-- Inputs `zizmor`, `zizmor-version`, `zizmor-sha256`: as in `go-lint.yml`. The audit runs after `workflow-sync`, the hygiene hooks and `l10n-guard`.
-- `.flutter-version`: one plain `X.Y.Z` (a leading `v` is dropped). Missing, empty or malformed fails the run; there is no `latest` fallback. The file must equal the fleet pin (rule `flutter-version`). `subosito/flutter-action` cannot read this file itself, so a resolve step passes the value as `flutter-version`.
-- Steps: `flutter pub get --enforce-lockfile` (a stale `pubspec.lock` fails), `dart format --set-exit-if-changed .`, `dart analyze --fatal-infos`. Format and analyze both report.
-- Start from `templates/flutter/`: `ci.yml`, `pre-commit-config.yaml` (the `flutter-l10n-guard` governance hook, the local `dart-format`, `dart-analyze` and `flutter-test` hooks that rule `precommit-dart-hooks` requires, and the hygiene hooks with the build_runner excludes that rule `precommit-hygiene-hooks` requires), `Makefile`, `dependabot.yml`.
-
-### `flutter-test.yml`
-
-```yaml
-test:
-  if: github.event.pull_request.draft == false
-  uses: tclavelloux/promy-github-workflows/.github/workflows/flutter-test.yml@flutter-test/v1
-  with:
-    timeout-minutes: 20
-```
-
-- Check name: `test / test`.
-- Same SDK resolution and `pub get --enforce-lockfile` as `flutter-lint`.
-- Runs `flutter test --coverage`, then uploads artifact `coverage-lcov` (`coverage/lcov.info`, 1 day, `if-no-files-found: error`). Nothing gates the artifact yet.
-- Inputs: `timeout-minutes` (required, number).
-
-### `flutter-vuln.yml`
-
-`osv-scanner scan source --lockfile pubspec.lock`. No reachability analysis: any advisory in the lock fails, minus ignores. Check name `vuln / vuln`. No secrets, no Flutter SDK.
-
-```yaml
-vuln:
-  if: github.event.pull_request.draft == false
-  uses: tclavelloux/promy-github-workflows/.github/workflows/flutter-vuln.yml@flutter-vuln/v1
-```
-
-- Scans the root `pubspec.lock` only; a missing lock fails the job instead of passing with nothing scanned.
-- Config: root `osv-scanner.toml`, else none. Each ignore needs `id`, `reason`, `ignoreUntil` within 90 days (rule `osv-ignore-expiry`).
-- Inputs `osv-scanner-version`, `osv-scanner-sha256` and `args`. The binary is rejected unless its sha256 equals `osv-scanner-sha256`; the defaults equal `python-vuln.yml`'s.
-- Local twin: the `flutter-vuln` hook and `make vuln`.
-
-### `gitleaks.yml`
-
-Scans the PR's commit range with `gitleaks/gitleaks-action`. Check name `gitleaks / gitleaks`. No inputs, no secrets.
-
-```yaml
-gitleaks:
-  if: github.event.pull_request.draft == false
-  permissions:
-    contents: read
-    pull-requests: read
-  uses: tclavelloux/promy-github-workflows/.github/workflows/gitleaks.yml@gitleaks/v1
-```
-
-- Job-level `permissions:` is mandatory: the action reads the PR's commits, and the repo default token has `pull-requests: none`.
-- Checks out full history (`fetch-depth: 0`); pinned in the workflow, never in callers.
-- Rules: [docs/workflow-sync.md](docs/workflow-sync.md) (`ci-job-ref`, `ci-job-permissions`).
-- Moving an inline `gitleaks` job here renames the required check: [Roll out a policy change](docs/workflow-sync.md#roll-out-a-policy-change).
-- Local twin: the `gitleaks` pre-commit hook.
-
-### `pr-title.yml`
-
-Fails when the PR title is not a Conventional Commits string. The squash commit on `main` is the PR title, and release-please parses it.
-
-```yaml
-name: PR Title
-
-on:
-  pull_request:
-    types: [opened, edited, reopened, synchronize]
-
-permissions:
-  contents: read
-
-jobs:
-  pr-title:
-    permissions:
-      contents: read
-      pull-requests: read
-    uses: tclavelloux/promy-github-workflows/.github/workflows/pr-title.yml@pr-title/v1
-```
-
-Copy it verbatim (rule `pr-title`):
-
-- Job-level `permissions:` is mandatory. The repo default token has `pull-requests: none`; without the grant the run reports `startup_failure` with no jobs and no log.
-- `edited` is mandatory: without it, fixing a title never re-runs the check.
-- `pull_request`, never `pull_request_target` (rule `dangerous-trigger`).
-
-Defaults match the fleet type list (rule `precommit-commit-msg`), so callers pass no `with:`.
-
-### `release-please.yml`
-
-Opens and updates the release PR from Conventional Commits on `main`; cuts the tag and GitHub release on merge.
-
-Copy `templates/release-please.yml` verbatim to `.github/workflows/release-please.yml` (rule `release-please`): `on: push: [main]`, job `release-please` with exactly `contents: write` + `pull-requests: write`, `uses: ...release-please.yml@release-please/v1`.
-
-- Map the two App secrets explicitly; `secrets: inherit` fails `workflow-sync`.
-- With the App secrets, the release PR is opened by the App, so CI runs on it, and its tags trigger the caller's `push: tags` / `release` workflows. A failed token mint fails the run.
-- Without them, `GITHUB_TOKEN` opens the PR, CI does not run, and the run emits a `::warning`. Close and reopen the PR before merging.
-- Release PRs are never auto-merged.
-- Release PR branch: `release-please--branches--main--components--<package-name>` when `package-name` is set.
-- A Flutter repo copies `templates/release-please.yml` like any other profile, after adding the App secrets.
-
-### `dependabot-automerge.yml`
-
-Squash-merges a Dependabot or `promy-fleet-bot` vuln-fix PR once every check on its head commit is green. Gate rules and refusal reasons: [docs/dependency-automation.md](docs/dependency-automation.md#automerge-gate).
-
-Last job of the caller's `ci.yml` (rule `ci-automerge`; template `templates/ci-automerge-job.yml`):
-
-```yaml
-  automerge:
-    needs: [lint, vuln, test, coverage, gitleaks]   # every other job
-    if: github.event.pull_request.user.login == 'dependabot[bot]' || github.event.pull_request.user.login == 'promy-fleet-bot[bot]'
-    permissions:
-      contents: write
-      pull-requests: write
-      checks: read
-      actions: read
-      statuses: read
-    uses: tclavelloux/promy-github-workflows/.github/workflows/dependabot-automerge.yml@dependabot-automerge/v1
-    secrets:                                         # optional: rebase request on stale branches
-      APP_CLIENT_ID: ${{ secrets.APP_CLIENT_ID }}
-      APP_PRIVATE_KEY: ${{ secrets.APP_PRIVATE_KEY }}
-```
-
-Defaults are the Go behaviour. A uv repo adds:
-
-```yaml
-    with:
-      ecosystems: uv
-      exclude-dependencies: |
-        torch*
-        numpy
-```
-
-A Flutter repo passes no `ecosystems`, so pub bumps stay human-reviewed: Dependabot labels a `0.x` minor bump semver-minor although caret treats it as breaking.
-
-A refusal exits 0 with a `::notice` and a step summary. A branch behind its base under a strict ruleset, or a refused merge, also ends green; with the App secrets, a Dependabot PR gets an App-authored `@dependabot rebase`. Details and the excluded-dependency rationale: [docs/dependency-automation.md](docs/dependency-automation.md#stale-branches).
-
-### Vuln fix
-
-`go-vuln-fix.yml` (govulncheck, called advisories) and `python-vuln-fix.yml` (osv-scanner over each `uv.lock`) run weekly and open one `fix(deps)` PR, or update a rolling issue for what needs a human. Behaviour, refusals and dedupe: [docs/dependency-automation.md](docs/dependency-automation.md#vuln-fix).
-
-Copy the caller to `.github/workflows/vuln-fix.yml` from `templates/go-vuln-fix-caller.yml` or `templates/python/vuln-fix.yml` (rule `vuln-fix`): `schedule` + `workflow_dispatch`, non-cancelling concurrency group, job `fix` with exactly `contents: write`, `pull-requests: write`, `issues: write`. Python also sets `projects` to every uv project.
-
-- Map the App secrets explicitly; never `secrets: inherit`. Without them, `GITHUB_TOKEN` opens the PR and CI does not run on it: close and reopen it before merging.
-- Closing a fix PR without merging rejects that advisory set permanently.
-- Every run emits `::notice title=vuln-record::<date> <repo> <IDs|none> <action>`.
-
-### `pin-drift.yml`
-
-Not reusable. Monthly and on `workflow_dispatch`, compares every pin in `pin-manifest.json` with upstream and keeps one rolling issue (`<!-- pin-drift -->`). Detect-only. Manifest and bump procedures: [docs/pin-bumps.md](docs/pin-bumps.md).
-
-### `coverage-pin-sync.yml`
-
-Not reusable. Runs on Dependabot PRs that bump `vladopajic/go-test-coverage`. `promy-fleet-bot` commits the matching go-test-coverage pin sync (via `scripts/coverage-pin-sync.sh`; files: [docs/pin-bumps.md](docs/pin-bumps.md)) and comments that a human must merge.
-
-- Needs `APP_CLIENT_ID` and `APP_PRIVATE_KEY` as Dependabot secrets: Dependabot-triggered runs do not see Actions secrets. Without them the job fails with an error naming the fix.
-- Never automerged. The bump forces a fleet Makefile rollout: [docs/pin-bumps.md](docs/pin-bumps.md).
-
-## Pre-commit hooks
-
-`.pre-commit-hooks.yaml` declares the hooks; scripts live in `hooks/`, except `flutter-l10n-guard` (the root Dart package). The repo is public: pre-commit clones it over anonymous HTTPS.
-
-```yaml
-repos:
-  - repo: https://github.com/tclavelloux/promy-github-workflows
-    rev: hooks/vX.Y.Z   # latest immutable tag; never hooks/v1
-    hooks:
-      - id: no-direct-commit-to-main
-      - id: go-vuln        # Go repos; Python repos use py-vuln, Flutter repos flutter-vuln
-      - id: workflow-sync
-      - id: flutter-l10n-guard   # Flutter repos
-```
-
-Rule `precommit-governance-repo` requires this entry with an immutable rev and both `no-direct-commit-to-main` and `workflow-sync`. Rule `vuln-target` requires `go-vuln`/`py-vuln`/`flutter-vuln` iff the Makefile has a `vuln:` target. Rule `flutter-l10n-guard` requires `flutter-l10n-guard` in Flutter repos. Rule `precommit-hygiene-hooks` requires the generic `pre-commit-hooks` set in every profile; Go repos copy `templates/pre-commit-hygiene.yaml`, the other profiles take it from their `pre-commit-config.yaml` template. The rule also requires `args` with `--enforce-all` and a `--maxkb=<n>` flag on `check-added-large-files`, and `--assume-in-merge` on `check-merge-conflict`: without them both hooks check nothing in CI. The templates carry them.
-
-### Hygiene hooks in CI
-
-`go-lint`, `python-lint`, `python-ci`, `docs-lint` and `flutter-lint` each run a `Check hygiene hooks` step, so bot commits and clones without `make setup` cannot bypass the hooks.
-
-- Runs `pre-commit run <id> --all-files` for each `precommit-hygiene-hooks` id, after `workflow-sync`.
-- Always on, no input; Python workflows run it once (matrix index 0). Skipped only when the checkout failed or the run was cancelled; runs even after an earlier lint failure and on docs-only PRs.
-- Fails once at the end and lists every failing id.
-- An id pre-commit cannot run at the pre-commit stage (`No hook with id`: not configured, or another stage) emits a `::warning` and is skipped, never a failure. Any other non-zero exit fails.
-- The id list is one `HYGIENE_HOOKS` env var per workflow; a test keeps it equal to the policy list and the `pre-commit` pin equal to the `workflow-sync` step's.
-- `check-added-large-files` and `check-merge-conflict` need the `args` the rule requires, else they pass vacuously.
-- `--assume-in-merge` flags any line that is exactly `=======`, including a Markdown or RST setext underline under a 7-character title. Use ATX `#` headings or a different underline length.
-
-### `no-direct-commit-to-main`
-
-Fails a commit on a protected branch (`main` by default) or on a detached `HEAD`. Other branches: `args: [main, release]`. Early feedback only; the server-side `protect-main` ruleset is the control.
-
-### `go-vuln`
-
-Fleet-pinned `govulncheck`, same Go toolchain as CI. Stages `pre-push`, `manual`.
-
-- Version: `.govulncheck-version` at the pinned `rev:`.
-- `GOTOOLCHAIN` set from `go.mod` (`toolchain`, else `go`) when it is a full `x.y.z`.
-- Binary cached under `${XDG_CACHE_HOME:-~/.cache}/promy-go-vuln/<version>/`.
-
-| Context | Mode |
-|---|---|
-| `pre-push`, range touches `go.mod`/`go.sum` | block |
-| `pre-push`, otherwise | warn (exit 0) |
-| `manual`, `make vuln`, `--all-files` | block |
-
-- `GO_VULN_MODE=block|warn` overrides. Block mode fails closed on scanner errors.
-- `make vuln` target: `templates/Makefile.vuln.mk` (`pre-commit run go-vuln --hook-stage manual`).
-- Bypass once: `SKIP=go-vuln git push`.
-
-### `py-vuln`
-
-osv-scanner over every tracked `uv.lock`, with `python-vuln.yml`'s config lookup. Stages `pre-push`, `manual`.
-
-- Version: `.osv-scanner-version` at the pinned `rev:` (`OSV_SCANNER_VERSION` overrides). Installed with `go install`, so Go must be on `PATH`.
-- Blocks a push that changes a `uv.lock`, `pyproject.toml` or `osv-scanner.toml`; warns otherwise; `manual`, `make vuln`, `--all-files` block. `PY_VULN_MODE=block|warn` overrides.
-- `make vuln` target: `templates/python/Makefile`. Bypass once: `SKIP=py-vuln git push`.
-
-### `flutter-vuln`
-
-osv-scanner over the tracked root `pubspec.lock`, with `flutter-vuln.yml`'s config. Stages `pre-push`, `manual`.
-
-- Version: `.osv-scanner-version` at the pinned `rev:` (`OSV_SCANNER_VERSION` overrides). Installed with `go install`, so Go must be on `PATH`.
-- Blocks a push that changes `pubspec.lock`, `pubspec.yaml` or `osv-scanner.toml`; warns otherwise; `manual`, `make vuln`, `--all-files` block. `FLUTTER_VULN_MODE=block|warn` overrides.
-- No tracked `pubspec.lock`: exits 0.
-- `make vuln` target: `templates/flutter/Makefile`. Bypass once: `SKIP=flutter-vuln git push`.
-
-### `flutter-l10n-guard`
-
-Flags hard-coded UI strings in Flutter code. `language: dart`, stages `pre-commit`, `manual`; runs on `lib/**.dart` minus `*.g.dart`, `*.freezed.dart`, `lib/l10n/generated/` and any `domain/` or `data/` directory (no UI there).
-
-- Source: the Dart package at this repo's root (`pubspec.yaml`, `bin/`, `lib/`, `test/`). pre-commit's dart language reads only the root `pubspec.yaml` and compiles `bin/<executable>.dart`.
-- Flags a string literal with a letter used as the first positional argument of `Text`/`SelectableText`, or as the value of a text-bearing named argument of a constructor call, or the default value of a text-bearing parameter. Text-bearing: an explicit name (`label`, `hintText`, `title`, ...) or a name ending in `Text`, `Label` or `Title`. Plain functions and `*Exception`/`*Error`/`*Failure` types are skipped (also when a widget carries such a name). Static calls on a capitalised identifier (`AppLogger.info(message: 'x')`) count as constructors: use `// l10n-ignore` or a lowercase instance. Names such as `debugLabel`, `heroTag` and `fontFamily` are never flagged, nor are paths, URLs and asset names (no whitespace, a `/` or a file extension). Parameter defaults count in constructors only. Parentheses, `+` concatenations, both `?:` branches, the right side of `??` and `switch` arms are looked through. Parameter lists: `lib/src/guard.dart`.
-- Output `path:line:col: hard-coded UI string '<text>'`; exit 1 on findings, 2 when a file is unreadable (the others are still scanned).
-- Exempt a deliberate literal with `// l10n-ignore` on its own line, alone on the line above, or on the closing line of its argument or of the next enclosing boundary (outer argument, collection element, enum constant, parameter, statement; two levels at most). A marker on a widget's closing line exempts all its direct literal arguments.
-- Needs the Dart SDK on `PATH` (the Flutter SDK provides it).
-- Local run: `pre-commit run flutter-l10n-guard --all-files`. Bypass once: `SKIP=flutter-l10n-guard git commit`.
-
-### `workflow-sync`
-
-Checks the repo's CI wiring (`ci.yml`, `pr-title.yml`, `release-please.yml`, `vuln-fix.yml`, `dependabot.yml`, action pins, `.pre-commit-config.yaml`, `Makefile`, pinned tool files) against the policy at the caller's pinned `rev:`. Profile Go, Python, Flutter or docs. `language: golang`: needs `go` on `PATH`. Stages `pre-commit`, `manual`.
-
-- CI runs it through `go-lint`/`python-lint`/`flutter-lint` with `workflow-sync: true`, or `docs-lint`.
-- Repo settings CI cannot read: `GH_TOKEN= scripts/check-repo-settings.sh`.
-- New repo: `GH_TOKEN= scripts/apply-repo-settings.sh <owner/repo>` applies those settings, the `protect-main` ruleset and the App secrets ([docs/workflow-sync.md](docs/workflow-sync.md)).
-- Rules, exemptions, limits: [docs/workflow-sync.md](docs/workflow-sync.md).
-- No `.githooks/` and no `core.hooksPath`: `pre-commit install` refuses while it is set (rules `no-githooks`, `make-hookspath`).
-
-## This repo's CI
-
-`.github/workflows/ci.yml`, all blocking on every PR:
-
-- `actionlint` (`.actionlint-version`, digest in `.actionlint-sha256`): parses every workflow, shellchecks each `run:`. The download is rejected on a digest mismatch.
-- `zizmor` (`.zizmor-version`, digest in `.zizmor-sha256`): security audit of the workflows, then of the `pass-*` fixtures and caller templates under `templates/zizmor.yml` (the config callers copy). The download is rejected on a digest mismatch. The install step runs the same inlined block as the lint workflows' `Install zizmor` step.
-- `workflow-sync`: `gofmt -l`, `go vet`, `go test ./...`. `governance_test.go` fails when `policy.go` drifts from the workflow defaults, `.pre-commit-hooks.yaml`, `.osv-scanner-version` or `templates/`; `python_workflows_test.go` fails when an inlined script differs from `scripts/` or a workflow breaks a hard rule (SHA pins, `persist-credentials: false`, read-only token, inputs through `env:`, timeout).
-- `dart-hooks`: `dart pub get --enforce-lockfile`, `dart format --set-exit-if-changed bin lib test`, `dart analyze --fatal-infos`, `dart test` on the root Dart package, with the fleet Flutter SDK.
-- `python-scripts`: `python3.12 -m unittest discover -s scripts/tests` (needs Python >= 3.11; or `uv run --python 3.12 python -m unittest discover -s scripts/tests`).
-
-Every `uses:` here is pinned to a full commit SHA with a `# vX.Y.Z` comment. Dependabot `github-actions` (weekly) bumps the SHAs; `pub` (weekly) bumps the root Dart package's dependencies. Dependabot never moves the `<workflow>/vN` tags, which are cut by hand.
-
-<!-- readme-updated-at: 7307f63 -->
+<!-- readme-updated-at: e3fb428 -->
