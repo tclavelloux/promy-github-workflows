@@ -1,4 +1,4 @@
-# Canonical .github/dependabot.yml for the six promy Go repos.
+# Canonical .github/dependabot.yml for the promy Go repos (Go workflow-sync profile).
 #
 # - Majors sit outside every group on purpose: each stays an individual PR for
 #   human validation (release-please-action v5).
@@ -7,6 +7,9 @@
 #   that `direct` never bumps. Grouping keeps it to one PR per week.
 # - `prefix: build` pins today's auto-detected `build(deps):` title. pr-title.yml
 #   accepts it; release-please treats it as non-releasing.
+# - `github.com/dolthub/vitess` is ignored: its stale `v3.0.0-rc.3+incompatible`
+#   tag outranks the pseudo-version `go-mysql-server` pins, so vitess moves only
+#   with go-mysql-server. workflow-sync enforces the ignore.
 # - `cooldown` is the supply-chain buffer now that gomod PRs auto-merge.
 #   Security updates bypass it.
 # - The github-actions group still needs a human merge: GITHUB_TOKEN cannot
@@ -52,3 +55,5 @@ updates:
       gomod-security:
         applies-to: security-updates
         patterns: ["*"]
+    ignore:
+      - dependency-name: github.com/dolthub/vitess

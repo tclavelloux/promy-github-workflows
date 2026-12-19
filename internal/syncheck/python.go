@@ -175,7 +175,7 @@ func (c *checker) checkPythonDependabot(root *yaml.Node) {
 			u = deref(u)
 			eco := scalar(val(u, "package-ecosystem"))
 			patterns[eco] = append(patterns[eco], dependabotDirs(u)...)
-			if eco == "docker" && !ignoresUVImage(u) {
+			if eco == "docker" && !ignoresUnconditionally(u, uvImage) {
 				c.add(dependabotYML, line(val(u, "package-ecosystem"), line(uk, 1)), ruleDependabot,
 					"docker entry does not ignore %s; add `ignore: [{dependency-name: %s}]`: python-lint requires every uv pin to move in one PR, so a Dependabot bump of the Dockerfile tag alone is red", uvImage, uvImage)
 			}
@@ -211,15 +211,15 @@ func (c *checker) checkPythonDependabot(root *yaml.Node) {
 	}
 }
 
-// ignoresUVImage reports an unconditional ignore of the uv image.
-func ignoresUVImage(u *yaml.Node) bool {
+// ignoresUnconditionally reports an ignore of name with no update-types or versions.
+func ignoresUnconditionally(u *yaml.Node, name string) bool {
 	ig := val(u, "ignore")
 	if !isSeq(ig) {
 		return false
 	}
 	for _, e := range ig.Content {
 		e = deref(e)
-		if scalar(val(e, "dependency-name")) == uvImage && val(e, "update-types") == nil && val(e, "versions") == nil {
+		if scalar(val(e, "dependency-name")) == name && val(e, "update-types") == nil && val(e, "versions") == nil {
 			return true
 		}
 	}

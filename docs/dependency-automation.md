@@ -80,6 +80,10 @@ Trigger: a job inside the caller's `ci.yml`, so "all jobs succeeded" is native a
 
 The squash commit is pushed by `GITHUB_TOKEN`, so it starts no workflows: release-please's PR refreshes on the next human merge. Nothing is lost; release-please scans every commit since the last release and `build(deps)` is non-releasing.
 
+## Ignoring a dependency
+
+Stop Dependabot proposing a Go module fleet-wide: add it, with its reason, to `GoDependabotIgnores` (`internal/syncheck/policy.go`) and as an `ignore:` entry in `templates/dependabot.yml`; cut a `hooks/vX.Y.Z`; then copy the template and bump `rev:` in each Go repo. The ignore may also block Dependabot security updates for that module; `go-vuln` still fails on its called advisories.
+
 ## Vuln fix
 
 Shared by `go-vuln-fix` and `python-vuln-fix`:
