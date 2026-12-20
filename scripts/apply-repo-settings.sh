@@ -40,8 +40,13 @@ ghx() {
   fi
 }
 
+# Read first: a failure here must not leave the repo half-configured.
+private=$("$GH" api "repos/$REPO" --jq .private) || {
+  echo "apply-repo-settings: gh api repos/$REPO failed" >&2
+  exit 2
+}
+
 # Squash-only with the PR title as the commit: release-please parses it.
-# Secret scanning and push protection stop a leaked key before it lands.
 # Auto-merge lets `gh pr merge --auto` queue a PR until its required checks pass.
 echo "apply $REPO merge and security settings"
 ghx api -X PATCH "repos/$REPO" --silent --input - <<'JSON'
@@ -53,13 +58,26 @@ ghx api -X PATCH "repos/$REPO" --silent --input - <<'JSON'
   "allow_auto_merge": true,
   "squash_merge_commit_title": "PR_TITLE",
   "squash_merge_commit_message": "PR_BODY",
-  "has_wiki": false,
+  "has_wiki": false
+}
+JSON
+
+# Secret scanning and push protection stop a leaked key before it lands. Private
+# repos need GitHub Secret Protection (paid): GitHub answers 422 without it, so they
+# skip this block. Gitleaks in CI and pre-commit covers them.
+if [ "$private" = "true" ]; then
+  echo "SKIP $REPO secret scanning: private repo (needs GitHub Secret Protection), gitleaks covers it"
+else
+  echo "apply $REPO secret scanning and push protection"
+  ghx api -X PATCH "repos/$REPO" --silent --input - <<'JSON'
+{
   "security_and_analysis": {
     "secret_scanning": {"status": "enabled"},
     "secret_scanning_push_protection": {"status": "enabled"}
   }
 }
 JSON
+fi
 
 # Read-only default token; Actions may not approve PRs (the App opens fleet bot PRs).
 echo "apply $REPO actions workflow permissions"

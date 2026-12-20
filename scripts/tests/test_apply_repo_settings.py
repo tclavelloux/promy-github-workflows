@@ -11,6 +11,7 @@ SCRIPT = os.path.join(os.path.dirname(__file__), "..", "apply-repo-settings.sh")
 
 # Logs every call (args, then stdin for writes) to $FAKE_CALLS. Ruleset ids come from
 # env: FAKE_REF_RULESET (reference repo) and FAKE_OWN_RULESET (target repo), empty = none.
+# FAKE_PRIVATE=true makes the repo report `.private` true.
 # Answers the read-backs of check-repo-settings.sh with healthy values.
 FAKE_GH = r"""#!/usr/bin/env bash
 echo "ARGS $*" >> "$FAKE_CALLS"
@@ -35,6 +36,7 @@ case "$endpoint" in
   */automated-security-fixes) echo true ;;
   *)
     case "$4" in
+      .private) echo "${FAKE_PRIVATE-false}" ;;
       .allow_squash_merge|.delete_branch_on_merge|.allow_auto_merge) echo true ;;
       *) echo false ;;
     esac ;;
@@ -84,6 +86,14 @@ class ApplyRepoSettings(unittest.TestCase):
         self.assertIn(f"api -X PUT repos/{NEW}/vulnerability-alerts", seen)
         self.assertIn(f"api -X PUT repos/{NEW}/automated-security-fixes", seen)
         self.assertIn(f"ok   {NEW} delete_branch_on_merge (got true)", out)
+
+    def test_private_repo_skips_secret_scanning(self):
+        code, out, _, seen = run(extra_env={"FAKE_PRIVATE": "true"})
+        self.assertEqual(code, 0, out)
+        self.assertIn(f"SKIP {NEW} secret scanning", out)
+        self.assertNotIn("secret_scanning", seen)
+        self.assertIn(f"api -X PUT repos/{NEW}/vulnerability-alerts", seen)
+        self.assertIn(f"ARGS api -X POST repos/{NEW}/rulesets", seen)
 
     def test_ruleset_created_when_absent(self):
         code, _, _, seen = run()
