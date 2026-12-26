@@ -10,7 +10,7 @@ executables:
   flutter-l10n-guard:
 
 dependencies:
-  analyzer: ^14.7.0
+  analyzer: ^14.8.0
 
 dev_dependencies:
   lints: ^6.0.0
