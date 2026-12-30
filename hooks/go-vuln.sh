@@ -21,13 +21,16 @@
 # govulncheck version (first match wins):
 #   1. GOVULNCHECK_VERSION env
 #   2. .govulncheck-version at the root of this hook repo (the fleet-wide pin)
-# The binary is cached per version in ${XDG_CACHE_HOME:-$HOME/.cache}/promy-go-vuln
-# so the user's ~/go/bin is never touched.
+# The binary is cached in ${XDG_CACHE_HOME:-$HOME/.cache}/promy-go-vuln so the
+# user's ~/go/bin is never touched: per version and toolchain (v<version>-go<x.y.z>),
+# or per version alone when no full toolchain is resolved.
 #
 # Go toolchain (first match wins), matching actions/setup-go with go-version-file:
 #   1. GO_VULN_TOOLCHAIN env
 #   2. go.mod `toolchain` directive, else `go` directive
 # GOTOOLCHAIN is exported only for a full x.y.z version; otherwise it is left alone.
+# That toolchain also builds govulncheck and is first on PATH for the scan: a
+# scanner built with, or reading the release of, an older host Go fails on newer code.
 #
 # Bypass: SKIP=go-vuln git push
 set -euo pipefail
@@ -60,8 +63,13 @@ if [ -z "$toolchain" ] && [ -f go.mod ]; then
     [ -n "$go_directive" ] && toolchain="go$go_directive"
   fi
 fi
+pinned=""
 if [[ "$toolchain" =~ ^go[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+  pinned=$toolchain
   export GOTOOLCHAIN="$toolchain"
+  # An inherited GOROOT would pair this go with another Go's compiler and stdlib,
+  # at install and at scan time; unset, the go on PATH finds its own root.
+  unset GOROOT
 else
   msg "note: toolchain '${toolchain:-<none>}' is not a full x.y.z version; leaving GOTOOLCHAIN untouched"
 fi
@@ -92,21 +100,31 @@ esac
 msg "mode=$mode govulncheck=v$version toolchain=${GOTOOLCHAIN:-default}"
 
 # --- install ---------------------------------------------------------------
-bin_dir="${XDG_CACHE_HOME:-$HOME/.cache}/promy-go-vuln/v$version"
+# Same contract as a scanner error: fail closed only in block mode.
+setup_failed() {
+  if [ "$mode" = "block" ]; then
+    msg "$1 failed; failing closed. Offline is a likely cause. Bypass with SKIP=go-vuln git push"
+    exit 1
+  fi
+  msg "WARNING: $1 failed; not blocking this push"
+  exit 0
+}
+
+bin_dir="${XDG_CACHE_HOME:-$HOME/.cache}/promy-go-vuln/v$version${pinned:+-$pinned}"
 bin="$bin_dir/govulncheck"
 if [ ! -x "$bin" ]; then
   msg "installing govulncheck v$version into $bin_dir"
   mkdir -p "$bin_dir"
-  # GOTOOLCHAIN=auto: the tool's own go.mod may need a newer Go than the repo's pin.
-  if ! GOBIN="$bin_dir" GOTOOLCHAIN=auto go install "golang.org/x/vuln/cmd/govulncheck@v$version"; then
-    # Same contract as a scanner error: fail closed only in block mode.
-    if [ "$mode" = "block" ]; then
-      msg "installing govulncheck failed; failing closed. Offline is a likely cause. Bypass with SKIP=go-vuln git push"
-      exit 1
-    fi
-    msg "WARNING: installing govulncheck failed; not blocking this push"
-    exit 0
-  fi
+  # +auto / auto: the tool's own go.mod may need a newer Go than the repo's pin.
+  GOBIN="$bin_dir" GOTOOLCHAIN="${pinned:+$pinned+}auto" go install "golang.org/x/vuln/cmd/govulncheck@v$version" ||
+    setup_failed "installing govulncheck"
+fi
+
+# golang.org/x/tools reads the Go release from `go list` with GO111MODULE=off,
+# so the pinned toolchain must be the `go` found on PATH.
+if [ -n "$pinned" ]; then
+  goroot=$(go env GOROOT) || setup_failed "resolving GOROOT of $pinned"
+  export PATH="$goroot/bin:$PATH"
 fi
 
 # --- run -------------------------------------------------------------------

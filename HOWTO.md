@@ -160,8 +160,8 @@ Tests that need Redis:
 ```
 
 - Check name: `test / test` (caller job `test`, reusable job `test`). Update the branch ruleset's required context from `test`.
-- Runs `go test -race -failfast -coverpkg=./... -covermode=atomic -coverprofile=coverage.raw.out -count=1 ./...` on `ubuntu-latest`, then uploads artifact `coverage-profile` (`coverage.raw.out`, 1 day, `if-no-files-found: error`) for `coverage`. Keep the command in step with `make check-coverage`.
-- Inputs: `timeout-minutes` (required, number), `go-version-file` (default `go.mod`), `redis` (boolean, default `false`).
+- Runs `go test -tags="$BUILD_TAGS" -race -failfast -coverpkg=./... -covermode=atomic -coverprofile=coverage.raw.out -count=1 ./...` on `ubuntu-latest`, then uploads artifact `coverage-profile` (`coverage.raw.out`, 1 day, `if-no-files-found: error`) for `coverage`. Keep the command in step with `make check-coverage`.
+- Inputs: `timeout-minutes` (required, number), `go-version-file` (default `go.mod`), `redis` (boolean, default `false`), `build-tags` (string, default empty; comma-separated, passed to `go test -tags`).
 - `timeout-minutes` has no fleet default; `workflow-sync` checks its presence only ([Not governed](docs/workflow-sync.md#not-governed)). Size it per repo at about twice the slowest recent green `test / test`, and raise it in the PR that grows the suite.
 - A job that hits `timeout-minutes` ends `cancelled`, not `failure`, with the annotation `The job has exceeded the maximum execution time`. Read a cancelled `test` with every package passed as a timeout, and blocked auto-merge as its symptom.
 - `redis: true` starts `redis:7` on `localhost:6379`, waits for `redis-cli ping` to report healthy, and exports `REDIS_TEST_DSN=redis://localhost:6379/15` to the test step. No other services.
@@ -553,7 +553,8 @@ Fleet-pinned `govulncheck`, same Go toolchain as CI. Stages `pre-push`, `manual`
 
 - Version: `.govulncheck-version` at the pinned `rev:`.
 - `GOTOOLCHAIN` set from `go.mod` (`toolchain`, else `go`) when it is a full `x.y.z`.
-- Binary cached under `${XDG_CACHE_HOME:-~/.cache}/promy-go-vuln/<version>/`.
+- With that `x.y.z` toolchain, `govulncheck` is built with it and runs with its `bin` first on `PATH` and no inherited `GOROOT`: a scanner built with an older Go cannot analyse newer code.
+- Binary cached under `${XDG_CACHE_HOME:-~/.cache}/promy-go-vuln/v<version>-go<x.y.z>/`, or `.../v<version>/` without such a toolchain.
 
 | Context | Mode |
 |---|---|
