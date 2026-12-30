@@ -117,6 +117,7 @@ jobs:
           # <<< pr-scope body
 
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        id: setup-go
         with:
           go-version-file: ${{ inputs.go-version-file }}
 
@@ -136,7 +137,8 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/go/bin/golangci-lint
-          key: golangci-lint-v${{ steps.version.outputs.version }}-${{ runner.os }}
+          # Go version in the key: a tool built with an older Go cannot analyse newer code.
+          key: golangci-lint-v${{ steps.version.outputs.version }}-go${{ steps.setup-go.outputs.go-version }}-${{ runner.os }}
 
       - name: Install golangci-lint
         if: steps.cache.outputs.cache-hit != 'true' && steps.scope.outputs.skip != 'true'
@@ -211,12 +213,14 @@ jobs:
       # hook and this step run the identical check. Folded into lint rather than a
       # separate reusable workflow: Actions bills each job rounded up to a minute.
       # setup-go has already run above, so pre-commit's `language: golang` builds
-      # the hook with the caller's toolchain.
+      # the hook with the caller's Go, or a newer one if the hook's go.mod needs it.
       - name: Check fleet governance (workflow-sync)
         # Runs even when an earlier lint step failed, so a PR sees every red at once.
         if: ${{ inputs.workflow-sync && !cancelled() }}
         env:
           PRE_COMMIT_VERSION: 4.6.0
+          # Overrides setup-go's `local`, which refuses a hook needing a newer Go.
+          GOTOOLCHAIN: auto
         run: pipx run --spec "pre-commit==${PRE_COMMIT_VERSION}" pre-commit run workflow-sync --all-files --color=never
 
       # Runs on every PR, docs-only included, and even after an earlier lint step failed.

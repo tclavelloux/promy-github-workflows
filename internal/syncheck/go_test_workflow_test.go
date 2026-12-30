@@ -11,7 +11,7 @@ func TestGoTestWorkflowInputs(t *testing.T) {
 	in := path(govYAML(t, prScopeGoTest), "on", "workflow_call", "inputs")
 	got := keys(in)
 	sort.Strings(got)
-	want := []string{"go-version-file", "redis", "timeout-minutes"}
+	want := []string{"build-tags", "go-version-file", "redis", "timeout-minutes"}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("%s: inputs = %v, want exactly %v", prScopeGoTest, got, want)
 	}
@@ -24,6 +24,16 @@ func TestGoTestWorkflowInputs(t *testing.T) {
 	}
 	if req := val(r, "required"); req != nil && !isBool(req, false) {
 		t.Errorf("%s: inputs.redis.required = %q, want false or absent", prScopeGoTest, scalar(req))
+	}
+	tags := val(in, "build-tags")
+	if got := scalar(val(tags, "type")); got != "string" {
+		t.Errorf("%s: inputs.build-tags.type = %q, want %q", prScopeGoTest, got, "string")
+	}
+	if d := val(tags, "default"); d == nil || scalar(d) != "" {
+		t.Errorf("%s: inputs.build-tags.default = %q (present: %t), want an empty string", prScopeGoTest, scalar(d), d != nil)
+	}
+	if req := val(tags, "required"); req != nil && !isBool(req, false) {
+		t.Errorf("%s: inputs.build-tags.required = %q, want false or absent", prScopeGoTest, scalar(req))
 	}
 }
 
@@ -56,8 +66,13 @@ func TestGoTestWorkflowRedisIsOptInStep(t *testing.T) {
 		t.Errorf("%s: step order setup-go=%d, Start Redis=%d, Run tests=%d, want setup-go before Start Redis and Start Redis immediately before Run tests", prScopeGoTest, setup, start, run)
 	}
 
-	if kn, _ := get(deref(steps[run]), "env"); kn != nil {
-		t.Errorf("%s: step Run tests has an env key, want none (REDIS_TEST_DSN arrives through GITHUB_ENV)", prScopeGoTest)
+	runStep := deref(steps[run])
+	if got := keys(val(runStep, "env")); !reflect.DeepEqual(got, []string{"BUILD_TAGS"}) {
+		t.Errorf("%s: step Run tests env keys = %v, want only BUILD_TAGS (REDIS_TEST_DSN arrives through GITHUB_ENV)", prScopeGoTest, got)
+	}
+	runBody := scalar(val(runStep, "run"))
+	if !strings.Contains(runBody, `-tags="$BUILD_TAGS"`) || strings.Contains(runBody, "${{") {
+		t.Errorf("%s: step Run tests run = %q, want -tags=\"$BUILD_TAGS\" and no expression interpolation", prScopeGoTest, runBody)
 	}
 
 	s := deref(steps[start])

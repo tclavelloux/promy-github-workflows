@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -19,8 +20,9 @@ const (
 )
 
 var (
-	goVulnIDRe  = regexp.MustCompile(`^GO-[0-9]{4}-[0-9]{4,}$`)
-	goVulnURLRe = regexp.MustCompile(`^https://github\.com/tclavelloux/[A-Za-z0-9._-]+/issues/[0-9]+$`)
+	goVulnIDRe      = regexp.MustCompile(`^GO-[0-9]{4}-[0-9]{4,}$`)
+	goVulnReleaseRe = regexp.MustCompile(`^go[0-9]+\.[0-9]+\.[0-9]+$`)
+	goVulnURLRe     = regexp.MustCompile(`^https://github\.com/tclavelloux/[A-Za-z0-9._-]+/issues/[0-9]+$`)
 )
 
 // A reusable workflow cannot read its own files at the caller's pinned ref, so the
@@ -130,6 +132,7 @@ func goVulnFake(t *testing.T, dir string) string {
 	p := filepath.Join(dir, "fake-govulncheck")
 	body := `#!/usr/bin/env bash
 case " $* " in *" -format json "*) ;; *) echo "fake: -format json missing in: $*" >&2; exit 64 ;; esac
+echo "fake: GOROOT=${GOROOT:-<unset>}" >&2
 cat "$FIXTURE"
 exit "${FAKE_RC:-0}"
 `
@@ -308,10 +311,12 @@ func TestGoVulnHook(t *testing.T) {
 		today   string
 		wantRC  int
 		want    string
+		goMod   bool // go.mod pins the running Go, so the cache is per toolchain
 	}{
-		{"echo only passes", echoOnly, "2026-11-11", 0, ""},
-		{"stdlib finding blocks", real, "2026-11-11", 1, "blocking: govulncheck reports called vulnerabilities"},
-		{"expired acceptance blocks", echoOnly, "2027-01-11", 1, "blocking"},
+		{"echo only passes", echoOnly, "2026-11-11", 0, "", false},
+		{"stdlib finding blocks", real, "2026-11-11", 1, "blocking: govulncheck reports called vulnerabilities", false},
+		{"expired acceptance blocks", echoOnly, "2027-01-11", 1, "blocking", false},
+		{"go.mod toolchain has its own cache", echoOnly, "2026-11-11", 0, "", true},
 	}
 	for _, tc := range cases {
 		t.Run(strings.ReplaceAll(tc.name, " ", "_"), func(t *testing.T) {
@@ -321,7 +326,20 @@ func TestGoVulnHook(t *testing.T) {
 					t.Fatalf("git: %v\n%s", err, out)
 				}
 			}
-			bin := filepath.Join(cache, "promy-go-vuln", "v9.9.9")
+			cacheDir := "v9.9.9"
+			if tc.goMod {
+				// The running Go, so the hook needs no toolchain download.
+				goVersion := runtime.Version()
+				if !goVulnReleaseRe.MatchString(goVersion) {
+					t.Fatalf("runtime.Version() = %q, want go<x.y.z>", goVersion)
+				}
+				mod := "module example.com/m\n\ngo " + strings.TrimPrefix(goVersion, "go") + "\n"
+				if err := os.WriteFile(filepath.Join(repo, "go.mod"), []byte(mod), 0o644); err != nil {
+					t.Fatal(err)
+				}
+				cacheDir += "-" + goVersion
+			}
+			bin := filepath.Join(cache, "promy-go-vuln", cacheDir)
 			if err := os.MkdirAll(bin, 0o755); err != nil {
 				t.Fatal(err)
 			}
@@ -334,8 +352,14 @@ func TestGoVulnHook(t *testing.T) {
 			}
 			cmd := exec.Command("bash", hook)
 			cmd.Dir = repo
+			// GOPROXY=off: a wrong cache path fails the install instead of using the network.
 			cmd.Env = append(os.Environ(), "XDG_CACHE_HOME="+cache, "GOVULNCHECK_VERSION=9.9.9", "GO_VULN_MODE=block",
+				"GOPROXY=off", "GO_VULN_TOOLCHAIN=",
 				"GO_VULN_TODAY="+tc.today, "FIXTURE="+tc.fixture, "GITHUB_STEP_SUMMARY=")
+			if tc.goMod {
+				// A GOROOT inherited from another Go must not reach go or the scanner.
+				cmd.Env = append(cmd.Env, "GOROOT="+t.TempDir())
+			}
 			out, err := cmd.CombinedOutput()
 			rc := 0
 			if ee, ok := err.(*exec.ExitError); ok {
@@ -345,6 +369,9 @@ func TestGoVulnHook(t *testing.T) {
 			}
 			if rc != tc.wantRC {
 				t.Fatalf("rc = %d, want %d\n%s", rc, tc.wantRC, trimTail(out))
+			}
+			if tc.goMod && !strings.Contains(string(out), "fake: GOROOT=<unset>") {
+				t.Errorf("scanner sees an inherited GOROOT\n%s", trimTail(out))
 			}
 			if !strings.Contains(string(out), tc.want) {
 				t.Errorf("output lacks %q\n%s", tc.want, trimTail(out))

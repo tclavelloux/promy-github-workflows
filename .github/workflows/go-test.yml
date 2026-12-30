@@ -17,6 +17,11 @@ on:
         required: false
         type: boolean
         default: false
+      build-tags:
+        description: Comma-separated build tags passed to `go test -tags`. Empty means none.
+        required: false
+        type: string
+        default: ''
 
 permissions:
   contents: read
@@ -124,7 +129,9 @@ jobs:
       # Keep in step with `make check-coverage` in the caller.
       - name: Run tests
         if: steps.scope.outputs.skip != 'true'
-        run: go test -race -failfast -coverpkg=./... -covermode=atomic -coverprofile=coverage.raw.out -count=1 ./...
+        env:
+          BUILD_TAGS: ${{ inputs.build-tags }}
+        run: go test -tags="$BUILD_TAGS" -race -failfast -coverpkg=./... -covermode=atomic -coverprofile=coverage.raw.out -count=1 ./...
 
       # Contract with go-coverage.yml: artifact `coverage-profile` holding `coverage.raw.out`.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
